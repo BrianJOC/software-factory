@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -90,6 +91,70 @@ func run(args []string) int {
 		outPath = *out
 		receipt = gate.CheckDecisionCoverageWithGit(*repo, *handoff, inputs, *schemas)
 
+	case "secret-guard":
+		fs := flag.NewFlagSet("secret-guard", flag.ContinueOnError)
+		repo := fs.String("repo", ".", "git repository directory")
+		base := fs.String("base", "", "base git ref")
+		head := fs.String("head", "", "head git ref")
+		diffFile := fs.String("diff-file", "", "path to unified diff file (overrides git diff)")
+		staged := fs.Bool("staged", false, "inspect git staged changes (--cached)")
+		out := fs.String("out", "", "optional path to write JSON receipt")
+		if err := fs.Parse(rest); err != nil {
+			return gate.ExitInconclusive
+		}
+		outPath = *out
+		receipt = gate.CheckSecretGuardFromInputs(*repo, *base, *head, *diffFile, *staged)
+
+	case "redact":
+		fs := flag.NewFlagSet("redact", flag.ContinueOnError)
+		inPath := fs.String("in", "", "input file to redact (defaults to stdin when omitted)")
+		out := fs.String("out", "", "optional output file path (written mode 0600; defaults to stdout)")
+		if err := fs.Parse(rest); err != nil {
+			return gate.ExitInconclusive
+		}
+		var raw []byte
+		var err error
+		if *inPath != "" {
+			raw, err = os.ReadFile(*inPath)
+		} else {
+			raw, err = io.ReadAll(os.Stdin)
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "redact read error: %v\n", err)
+			return gate.ExitInconclusive
+		}
+		redacted, _ := gate.RedactText(string(raw))
+		if *out != "" {
+			if err := gate.WriteRedactedFile(*out, redacted); err != nil {
+				fmt.Fprintf(os.Stderr, "redact write error: %v\n", err)
+				return gate.ExitInconclusive
+			}
+			return gate.ExitVerified
+		}
+		_, _ = io.WriteString(os.Stdout, redacted)
+		return gate.ExitVerified
+
+	case "plan-guard":
+		fs := flag.NewFlagSet("plan-guard", flag.ContinueOnError)
+		planPath := fs.String("plan", "", "path to Terraform/OpenTofu plan.json (from show -json)")
+		repo := fs.String("repo", ".", "optional repository root for .trellis/garden.yaml protected types and git SHA")
+		waiver := fs.String("waiver", "", "optional YAML/JSON file listing human-approved destructive resource addresses")
+		allowTargeted := fs.Bool("allow-targeted", false, "allow plans generated with -target")
+		out := fs.String("out", "", "optional path to write JSON receipt")
+		if err := fs.Parse(rest); err != nil {
+			return gate.ExitInconclusive
+		}
+		if *planPath == "" {
+			fmt.Fprintln(os.Stderr, "plan-guard requires --plan <plan.json>")
+			return gate.ExitInconclusive
+		}
+		outPath = *out
+		receipt = gate.CheckPlanGuardFromFile(*planPath, gate.PlanGuardOptions{
+			AllowTargeted: *allowTargeted,
+			WaiverFile:    *waiver,
+			RepoDir:       *repo,
+		})
+
 	default:
 		fmt.Fprintf(os.Stderr, "unknown subcommand %q\n", sub)
 		printUsage()
@@ -110,5 +175,5 @@ func run(args []string) int {
 }
 
 func printUsage() {
-	fmt.Fprintln(os.Stderr, "Usage: verify-gate <diff-integrity|blast-radius|decision-coverage> [flags]")
+	fmt.Fprintln(os.Stderr, "Usage: verify-gate <diff-integrity|blast-radius|decision-coverage|secret-guard|redact|plan-guard> [flags]")
 }

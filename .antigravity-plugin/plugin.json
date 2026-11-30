@@ -9,7 +9,7 @@
     "url": "https://github.com/BrianJOC/software-factory"
   },
   "repository": "https://github.com/BrianJOC/software-factory",
-  "license": "MIT",
+  "license": "FSL-1.1-ALv2",
   "keywords": ["agentskills", "gardening", "verification"],
   "suggestedPrompts": [
     "Run /run-recipe on .trellis/recipes/tier-2-standard.recipe.yaml.",

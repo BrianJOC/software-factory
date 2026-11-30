@@ -9,6 +9,7 @@
     "target_path",
     "detected_stacks",
     "mode",
+    "maturity",
     "overall_status",
     "exit_code",
     "score_pct",
@@ -23,6 +24,7 @@
       "items": { "type": "string", "minLength": 1 }
     },
     "mode": { "type": "string", "enum": ["greenfield", "brownfield"] },
+    "maturity": { "type": "string", "enum": ["mvp", "maintained", "critical"] },
     "overall_status": { "type": "string", "enum": ["READY", "GAPS_FOUND", "INCONCLUSIVE"] },
     "exit_code": { "type": "integer", "minimum": 0, "maximum": 2 },
     "score_pct": { "type": "integer", "minimum": 0, "maximum": 100 },

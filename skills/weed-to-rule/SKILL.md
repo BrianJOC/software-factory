@@ -5,7 +5,7 @@ description: >-
   deterministic static analysis rules, boundary checks, fail-closed hooks, or
   safer APIs with remediation messages. Use when eliminating repeated failure
   patterns. Do not use for routine feature work.
-license: MIT
+license: FSL-1.1-ALv2
 compatibility: Isolated git worktree with read/write access to linter configs, tests, and code.
 metadata:
   version: "1.0.0"

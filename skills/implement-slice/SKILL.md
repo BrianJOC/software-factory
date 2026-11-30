@@ -5,7 +5,7 @@ description: >-
   an isolated git worktree, strictly within scope.write_allowlist, and compiles
   a 7-field Evidence Packet. Use when implementing a scoped ticket. Do not use
   for unapproved specs or broad refactors.
-license: MIT
+license: FSL-1.1-ALv2
 compatibility: Isolated git worktree with workspace read/write and test execution access.
 metadata:
   version: "1.0.0"

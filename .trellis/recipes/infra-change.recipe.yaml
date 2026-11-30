@@ -1,0 +1,117 @@
+schema_version: "1.0.0"
+recipe_id: "infra-change"
+tier: 3
+door_type: "one-way"
+stop_before_implementation: true
+description: "Two-stage Infrastructure-as-Code & hybrid App+Infra workflow: zero-secret sandbox mutation, fast inner-loop + anti-cheating/secret/plan gates, 3-persona review, mandatory HITL approval before live apply, and post-apply read-only smoke verification."
+
+sandbox:
+  provider: "docker-microvm"
+  network_egress: "deny"
+  secrets_mounted: false
+  git_worktree: true
+
+stages:
+  - id: "intake"
+    kind: "agent_skill"
+    skill: "grill-and-size"
+    role: "intake_architect"
+    require_decision_ledger: true
+    outputs: [".trellis/handoffs/handoff.yaml"]
+
+  - id: "handoff_approval"
+    kind: "human_approval"
+    required_roles: ["spec-reviewer"]
+    stop_before_implementation: true
+    requires_artifact: ".trellis/handoffs/handoff.yaml"
+
+  - id: "spec_and_adr"
+    kind: "agent_skill"
+    skill: "draft-spec"
+    role: "intake_architect"
+    require_adr: true
+    context_isolation: "fresh"
+    outputs: ["docs/specs/spec.md"]
+
+  - id: "architecture_approval"
+    kind: "human_approval"
+    required_roles: ["spec-reviewer", "domain-owner"]
+    stop_before_implementation: true
+    freeze_hash_field: "specification.spec_hash"
+
+  - id: "slice_graph"
+    kind: "agent_skill"
+    skill: "slice-tickets"
+    role: "intake_architect"
+    context_isolation: "fresh"
+    post_check: "verify-gate decision-coverage --handoff .trellis/handoffs/handoff.yaml --tickets .trellis/tickets/"
+
+  - id: "implement_slices"
+    kind: "parallel_ready_frontier"
+    max_concurrency: 3
+    respect_execution_mode: true
+    per_slice_pipeline:
+      - id: "build"
+        kind: "agent_skill"
+        skill: "implement-slice"
+        role: "slice_implementer_frontier"
+        context_isolation: "fresh"
+      - id: "verify_static_and_secrets"
+        kind: "deterministic_gate"
+        command: "verify-gate diff-integrity --base origin/main --head HEAD && verify-gate secret-guard --base origin/main --head HEAD && verify-gate blast-radius --ticket ${slice.path} --handoff .trellis/handoffs/handoff.yaml --base origin/main --head HEAD"
+        execution_boundary: "out_of_band"
+        required_gates: ["G1_provenance", "G2_test_integrity", "G4_contract_check", "G5_blast_radius"]
+        goal_gate: true
+        on_fail:
+          retry_target: "build"
+          max_retries: 2
+      - id: "verify_pre_apply"
+        kind: "agent_skill"
+        skill: "verify-runtime"
+        role: "runtime_verifier"
+        context_isolation: "fresh"
+        required_gates: ["G3_behavioral_evidence"]
+        goal_gate: true
+
+  - id: "full_review_council"
+    kind: "parallel_review"
+    context_isolation: "fresh"
+    strip_builder_reasoning: true
+    output_schema: "schemas/verdict.schema.json"
+    goal_gate: true
+    tasks:
+      - skill: "review-skeptic"
+        role: "adversarial_reviewer"
+      - skill: "review-principles"
+        role: "adversarial_reviewer"
+      - skill: "review-north-star"
+        role: "adversarial_reviewer"
+    on_challenge:
+      retry_target: "implement_slices"
+      max_retries: 2
+
+  - id: "apply_approval"
+    kind: "human_approval"
+    required_roles: ["named-codeowner", "infra-operator"]
+    require_explainability_bar: true
+    reject_waiver_on_gates: ["G1_provenance"]
+    expires_on_commit_change: true
+
+  - id: "post_apply_smoke"
+    kind: "agent_skill"
+    skill: "verify-runtime"
+    role: "runtime_verifier"
+    context_isolation: "fresh"
+    required_gates: ["G3_behavioral_evidence"]
+    goal_gate: true
+
+  - id: "emit_release_pr"
+    kind: "safe_output"
+    capabilities:
+      create_pull_request:
+        max: 1
+        draft: false
+        labels: ["trellis:infra", "needs-manual-apply"]
+    attach_artifacts:
+      - ".trellis/handoffs/handoff.yaml"
+      - ".trellis/verdicts/"

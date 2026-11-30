@@ -5,7 +5,7 @@ description: >-
   feature-map.md, runtime drivers (browser/API/telemetry), and out-of-band
   verify-gate receipts. Use when validating end-to-end behavior on a worktree.
   Do not use for editing application code.
-license: MIT
+license: FSL-1.1-ALv2
 compatibility: Isolated worktree with out-of-band verify-gate and live runtime driver access.
 metadata:
   version: "1.0.0"

@@ -5,7 +5,7 @@ description: >-
   Development and Chesterton's Fence in an isolated fresh context. Outputs
   verdict.json (PASS, CHALLENGE, BLOCK). Use for adversarial pre-merge review.
   Do not use for writing code or style nits.
-license: MIT
+license: FSL-1.1-ALv2
 compatibility: Read-only ephemeral workspace with git diff, spec, ADR, and receipts.
 metadata:
   version: "1.0.0"

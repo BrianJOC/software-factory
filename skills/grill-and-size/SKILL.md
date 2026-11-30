@@ -4,7 +4,7 @@ description: >-
   Interrogates task intent, surfaces irreversibility, builds a DEC-xxx Decision
   Ledger, and routes work to Tier 1, 2, or 3. Use when scoping new features,
   bugfixes, or architecture changes. Do not use for writing production code.
-license: MIT
+license: FSL-1.1-ALv2
 compatibility: Read-only repository workspace with handoff artifact output.
 metadata:
   version: "1.0.0"

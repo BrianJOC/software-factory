@@ -4,7 +4,7 @@ description: >-
   Transforms an approved handoff.yaml into a concrete specification document
   with content-addressed spec_hash and optional ADR. Use when formalizing
   Tier 2 or Tier 3 designs. Do not use for writing implementation code.
-license: MIT
+license: FSL-1.1-ALv2
 compatibility: Workspace with read/write access to docs/specs/ and .trellis/handoffs/.
 metadata:
   version: "1.0.0"

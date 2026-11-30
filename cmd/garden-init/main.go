@@ -27,10 +27,11 @@ func run(args []string) int {
 		fs := flag.NewFlagSet("init", flag.ContinueOnError)
 		target := fs.String("target", ".", "target garden repository path")
 		starters := fs.Bool("with-starters", false, "create starter constraints.md and feature-map.md if missing")
+		maturity := fs.String("maturity", "", "optional initial maturity profile to write to .trellis/garden.yaml (mvp|maintained|critical)")
 		if err := fs.Parse(rest); err != nil {
 			return 2
 		}
-		res, err := garden.InitGarden(*target, garden.InitOptions{WithStarters: *starters})
+		res, err := garden.InitGarden(*target, garden.InitOptions{WithStarters: *starters, Maturity: *maturity})
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
 			return 2
@@ -81,12 +82,13 @@ func run(args []string) int {
 	case "audit":
 		fs := flag.NewFlagSet("audit", flag.ContinueOnError)
 		target := fs.String("target", ".", "target garden repository path")
+		maturity := fs.String("maturity", "", "optional maturity override (mvp|maintained|critical)")
 		jsonOut := fs.Bool("json", false, "emit JSON readiness report")
 		out := fs.String("out", "", "optional path to write JSON readiness report")
 		if err := fs.Parse(rest); err != nil {
 			return 2
 		}
-		report := garden.AuditGarden(*target)
+		report := garden.AuditGardenWithOptions(*target, garden.AuditOptions{Maturity: *maturity})
 		if *out != "" {
 			if err := os.MkdirAll(filepath.Dir(*out), 0o755); err != nil {
 				fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
@@ -101,8 +103,8 @@ func run(args []string) int {
 		if *jsonOut {
 			writeJSON(report)
 		} else {
-			fmt.Printf("garden-init audit: status=%s mode=%s stacks=%v score=%d%%\n",
-				report.OverallStatus, report.Mode, report.DetectedStacks, report.ScorePct)
+			fmt.Printf("garden-init audit: status=%s mode=%s maturity=%s stacks=%v score=%d%%\n",
+				report.OverallStatus, report.Mode, report.Maturity, report.DetectedStacks, report.ScorePct)
 			for _, c := range report.Checks {
 				fmt.Printf("  [%s] %s (%s): %s\n", c.Status, c.ID, c.Severity, c.Detail)
 				if c.Remediation != "" {

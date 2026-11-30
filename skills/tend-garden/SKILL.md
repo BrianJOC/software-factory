@@ -5,7 +5,7 @@ description: >-
   boundaries, verification maps, shrink-only baselines, and root legibility
   using a deterministic garden-init readiness report. Use when onboarding a
   repository or running garbage collection. Do not use for product features.
-license: MIT
+license: FSL-1.1-ALv2
 compatibility: Workspace with garden-init and verify-gate binaries on PATH.
 metadata:
   version: "1.0.0"

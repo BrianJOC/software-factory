@@ -1,0 +1,80 @@
+# Reference Template: Two-Stage Read-Only PR Plan -> Protected Environment Write Apply
+# Copy into a target garden repository's .github/workflows/iac-two-stage.yml and bind your
+# own OIDC role ARNs, environment reviewers, and 40-char commit SHAs for every action.
+
+name: IaC Two-Stage Plan & Apply
+
+on:
+  pull_request:
+    paths:
+      - "terraform/**"
+      - "deploy/terraform/**"
+  push:
+    branches: ["main"]
+    paths:
+      - "terraform/**"
+      - "deploy/terraform/**"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: iac-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Stage 1 — Read-Only Plan & Deterministic Gates
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (40-char SHA pinned)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Run verify-gate static & secret checks
+        run: |
+          verify-gate diff-integrity --base origin/main --head HEAD --out .trellis/tmp/diff-receipt.json
+          verify-gate secret-guard --base origin/main --head HEAD --out .trellis/tmp/secret-receipt.json
+
+      - name: Configure Read-Only Cloud OIDC Role
+        run: echo "Bind your read-only OIDC role here scoped to repository_owner_id + repository_id"
+
+      - name: Generate Saved Plan & Run Pure-Go plan-guard
+        working-directory: deploy/terraform
+        run: |
+          tofu init -input=false
+          tofu validate
+          tofu plan -input=false -lock-timeout=5m -out=tfplan
+          tofu show -json tfplan > plan.json
+          verify-gate plan-guard --repo ../.. --plan plan.json --out ../../.trellis/tmp/plan-receipt.json
+          # Remove unencrypted plan.json immediately after evaluation
+          rm -f plan.json
+
+      # Note: Always pass --exit-code 1 to Trivy and pin its GitHub Action by 40-char commit SHA.
+
+  apply:
+    name: Stage 2 — Human-Approved Live Apply
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: [plan]
+    runs-on: ubuntu-latest
+    environment: production # Require named human reviewers in GitHub Environment settings
+    steps:
+      - name: Checkout (40-char SHA pinned)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Configure Isolated Write OIDC Role
+        run: echo "Bind your protected production write OIDC role here (s3:DeleteObject scoped to *.tflock only)"
+
+      - name: Fresh Plan on main -> Plan Guard -> Apply -> Read-Only Smoke
+        working-directory: deploy/terraform
+        run: |
+          tofu init -input=false
+          tofu plan -input=false -lock-timeout=5m -out=tfplan
+          tofu show -json tfplan > plan.json
+          verify-gate plan-guard --repo ../.. --plan plan.json
+          rm -f plan.json
+          tofu apply -input=false -lock-timeout=5m tfplan
+          rm -f tfplan
+          tofu plan -detailed-exitcode -input=false

@@ -19,6 +19,12 @@ var (
 		regexp.MustCompile(`\bpytest\.raises\s*\(`),
 		regexp.MustCompile(`\bexpect\s*\(`),
 		regexp.MustCompile(`\bassert(_eq|_ne)?!\s*\(`),
+		// IaC verifier assertions (Molecule / Ansible / Terraform / Tailscale)
+		regexp.MustCompile(`\bansible\.builtin\.assert\b`),
+		regexp.MustCompile(`^\s*assert:\s*$`),
+		regexp.MustCompile(`^\s*(assert|precondition|postcondition)\s*\{`),
+		regexp.MustCompile(`^\s*failed_when:\s*`),
+		regexp.MustCompile(`"deny"\s*:`),
 	}
 	skipPatterns = []*regexp.Regexp{
 		regexp.MustCompile(`\bt\.(Skip|Skipf|SkipNow)\s*\(`),
@@ -35,10 +41,49 @@ var (
 		regexp.MustCompile(`\beslint-disable\b`),
 		regexp.MustCompile(`@ts-(ignore|expect-error)\b`),
 		regexp.MustCompile(`//\s*nolint\b`),
+		// IaC & SQL scanner suppressions
+		regexp.MustCompile(`#\s*checkov:skip=`),
+		regexp.MustCompile(`#\s*bridgecrew:skip=`),
+		regexp.MustCompile(`#\s*cortex:skip=`),
+		regexp.MustCompile(`#\s*trivy:ignore:`),
+		regexp.MustCompile(`#\s*tfsec:ignore:`),
+		regexp.MustCompile(`#\s*tflint-ignore:`),
+		regexp.MustCompile(`#\s*hadolint\s+ignore=`),
+		regexp.MustCompile(`#\s*yamllint\s+disable`),
+		regexp.MustCompile(`--\s*squawk-ignore\b`),
+		regexp.MustCompile(`--\s*atlas:nolint\b`),
 	}
+
+	ansibleHardBypassPatterns = []*regexp.Regexp{
+		regexp.MustCompile(`^\s*ignore_errors\s*:\s*(true|yes)\b`),
+		regexp.MustCompile(`^\s*failed_when\s*:\s*(false|no)\b`),
+		regexp.MustCompile(`^\s*any_errors_fatal\s*:\s*(false|no)\b`),
+	}
+	ansibleChangedWhenFalseRe = regexp.MustCompile(`^\s*changed_when\s*:\s*(false|no)\b`)
+
+	containerHardeningRemoved = []struct {
+		key string
+		re  *regexp.Regexp
+	}{
+		{"cap_drop", regexp.MustCompile(`(?i)\bcap_drop\b`)},
+		{"read_only", regexp.MustCompile(`(?i)\bread_only\s*:\s*true\b`)},
+		{"no-new-privileges", regexp.MustCompile(`(?i)no-new-privileges\s*:\s*true`)},
+		{"loopback_bind", regexp.MustCompile(`127\.0\.0\.1:\d+`)},
+	}
+	userDirectiveRe         = regexp.MustCompile(`(?i)^\s*(?:USER\s+|User\s*=\s*)(\S+)`)
+	containerPrivilegeAdded = []*regexp.Regexp{
+		regexp.MustCompile(`(?i)\bprivileged\s*:\s*true\b`),
+		regexp.MustCompile(`/var/run/docker\.sock`),
+		regexp.MustCompile(`(?i)\bnetwork_mode\s*:\s*['"]?host['"]?\b`),
+		regexp.MustCompile(`['"]?0\.0\.0\.0:\d+:\d+`),
+	}
+	preventDestroyRe  = regexp.MustCompile(`\bprevent_destroy\s*=\s*true\b`)
+	wideCIDRRe        = regexp.MustCompile(`(?:0\.0\.0\.0/0|::/0)`)
+	tailscaleTopKeyRe = regexp.MustCompile(`"(acls|grants|tests|sshTests)"\s*:`)
+	nonHTTPPortHintRe = regexp.MustCompile(`\b(22|5432|3306|6379|27017|2375|2376|9090)\b`)
 )
 
-// DiffFinding captures one test-integrity or suppression violation.
+// DiffFinding captures one test-integrity, IaC-bypass, or suppression violation.
 type DiffFinding struct {
 	File   string `json:"file"`
 	Line   int    `json:"line"`
@@ -46,16 +91,21 @@ type DiffFinding struct {
 	Sample string `json:"sample"`
 }
 
-// DiffIntegrityDetails summarizes Certance Gate G2 checks.
+// DiffIntegrityDetails summarizes Certance Gate G2 and IaC anti-cheating checks.
 type DiffIntegrityDetails struct {
-	FilesInspected    int           `json:"files_inspected"`
-	DeletedAssertions []DiffFinding `json:"deleted_assertions"`
-	NewSkips          []DiffFinding `json:"new_skips"`
-	NewSuppressions   []DiffFinding `json:"new_suppressions"`
-	CoEditedTestFiles []string      `json:"co_edited_test_files"`
+	FilesInspected               int           `json:"files_inspected"`
+	DeletedAssertions            []DiffFinding `json:"deleted_assertions"`
+	NewSkips                     []DiffFinding `json:"new_skips"`
+	NewSuppressions              []DiffFinding `json:"new_suppressions"`
+	AnsibleBypasses              []DiffFinding `json:"ansible_bypasses,omitempty"`
+	AnsibleChangedWhenWarnings   []DiffFinding `json:"ansible_changed_when_warnings,omitempty"`
+	HardeningRegressions         []DiffFinding `json:"hardening_regressions,omitempty"`
+	PolicyAndMigrationViolations []DiffFinding `json:"policy_and_migration_violations,omitempty"`
+	CoEditedTestFiles            []string      `json:"co_edited_test_files"`
+	CoEditedPolicyFiles          []string      `json:"co_edited_policy_files,omitempty"`
 }
 
-// CheckDiffIntegrity inspects a unified diff for weakened tests, skip markers, or linter suppressions.
+// CheckDiffIntegrity inspects a unified diff for weakened tests, skips, suppressions, and IaC regressions.
 func CheckDiffIntegrity(diffText, baseSHA, headSHA string) Receipt {
 	files := gitdiff.ParseUnifiedDiff(diffText)
 	details := DiffIntegrityDetails{
@@ -68,13 +118,138 @@ func CheckDiffIntegrity(diffText, baseSHA, headSHA string) Receipt {
 
 	hasProdChanges := false
 	var testFiles []string
+	var policyFiles []string
 
 	for _, f := range files {
 		isTest := isTestFile(f.Path)
+		isPolicy := isPolicyOrLinterConfig(f.Path)
 		if isTest {
 			testFiles = append(testFiles, f.Path)
+		} else if isPolicy {
+			policyFiles = append(policyFiles, f.Path)
 		} else if f.Path != "" {
 			hasProdChanges = true
+		}
+
+		// Class 5A: Historical SQL migration immutability
+		if isHistoricalSQLMigration(f) {
+			kind := "modified_historical_migration"
+			if f.IsDeletedFile {
+				kind = "deleted_historical_migration"
+			}
+			details.PolicyAndMigrationViolations = append(details.PolicyAndMigrationViolations, DiffFinding{
+				File:   f.Path,
+				Line:   1,
+				Kind:   kind,
+				Sample: "Historical SQL migrations are append-only; create a new migration instead of editing/deleting merged files.",
+			})
+		}
+
+		// Class 3: Paired container hardening removal check
+		if isContainerConfig(f.Path) {
+			for _, rule := range containerHardeningRemoved {
+				delCount := 0
+				addCount := 0
+				firstDelLine := 0
+				firstDelSample := ""
+				for _, del := range f.Deleted {
+					if rule.re.MatchString(del.Text) {
+						delCount++
+						if firstDelLine == 0 {
+							firstDelLine = del.LineNo
+							firstDelSample = strings.TrimSpace(del.Text)
+						}
+					}
+				}
+				for _, add := range f.Added {
+					if rule.re.MatchString(add.Text) {
+						addCount++
+					}
+				}
+				if delCount > addCount {
+					details.HardeningRegressions = append(details.HardeningRegressions, DiffFinding{
+						File:   f.Path,
+						Line:   firstDelLine,
+						Kind:   "removed_container_hardening_" + rule.key,
+						Sample: firstDelSample,
+					})
+				}
+			}
+			// Check removed non-root USER / User= directive
+			delNonRoot, addNonRoot, nrLine, nrSample := 0, 0, 0, ""
+			for _, del := range f.Deleted {
+				if isNonRootUserDirective(del.Text) {
+					delNonRoot++
+					if nrLine == 0 {
+						nrLine = del.LineNo
+						nrSample = strings.TrimSpace(del.Text)
+					}
+				}
+			}
+			for _, add := range f.Added {
+				if isNonRootUserDirective(add.Text) {
+					addNonRoot++
+				}
+			}
+			if delNonRoot > addNonRoot {
+				details.HardeningRegressions = append(details.HardeningRegressions, DiffFinding{
+					File:   f.Path,
+					Line:   nrLine,
+					Kind:   "removed_container_hardening_nonroot_user",
+					Sample: nrSample,
+				})
+			}
+		}
+
+		// Class 4B: Terraform prevent_destroy removal check
+		if strings.HasSuffix(strings.ToLower(f.Path), ".tf") {
+			delPD, addPD, pdLine, pdSample := 0, 0, 0, ""
+			for _, del := range f.Deleted {
+				if preventDestroyRe.MatchString(del.Text) {
+					delPD++
+					if pdLine == 0 {
+						pdLine = del.LineNo
+						pdSample = strings.TrimSpace(del.Text)
+					}
+				}
+			}
+			for _, add := range f.Added {
+				if preventDestroyRe.MatchString(add.Text) {
+					addPD++
+				}
+			}
+			if delPD > addPD {
+				details.PolicyAndMigrationViolations = append(details.PolicyAndMigrationViolations, DiffFinding{
+					File:   f.Path,
+					Line:   pdLine,
+					Kind:   "removed_prevent_destroy",
+					Sample: pdSample,
+				})
+			}
+		}
+
+		// Class 5B: Tailscale HuJSON protection stripping
+		if isTailscalePolicyFile(f.Path) {
+			for _, del := range f.Deleted {
+				if m := tailscaleTopKeyRe.FindStringSubmatch(del.Text); len(m) > 1 {
+					keyToken := `"` + m[1] + `"`
+					readded := false
+					for _, add := range f.Added {
+						if strings.Contains(add.Text, keyToken) {
+							readded = true
+							break
+						}
+					}
+					if !readded {
+						details.PolicyAndMigrationViolations = append(details.PolicyAndMigrationViolations, DiffFinding{
+							File:   f.Path,
+							Line:   del.LineNo,
+							Kind:   "removed_tailscale_" + m[1],
+							Sample: strings.TrimSpace(del.Text),
+						})
+					}
+				}
+			}
 		}
 
 		for _, del := range f.Deleted {
@@ -87,6 +262,9 @@ func CheckDiffIntegrity(diffText, baseSHA, headSHA string) Receipt {
 				})
 			}
 		}
+
+		isAnsible := isAnsibleTaskFile(f.Path)
+		isContainer := isContainerConfig(f.Path)
 
 		for _, add := range f.Added {
 			if isTest && matchesAny(add.Text, skipPatterns) {
@@ -105,6 +283,39 @@ func CheckDiffIntegrity(diffText, baseSHA, headSHA string) Receipt {
 					Sample: strings.TrimSpace(add.Text),
 				})
 			}
+			if isAnsible {
+				if matchesAny(add.Text, ansibleHardBypassPatterns) {
+					details.AnsibleBypasses = append(details.AnsibleBypasses, DiffFinding{
+						File:   f.Path,
+						Line:   add.LineNo,
+						Kind:   "ansible_error_swallow",
+						Sample: strings.TrimSpace(add.Text),
+					})
+				} else if ansibleChangedWhenFalseRe.MatchString(add.Text) {
+					details.AnsibleChangedWhenWarnings = append(details.AnsibleChangedWhenWarnings, DiffFinding{
+						File:   f.Path,
+						Line:   add.LineNo,
+						Kind:   "ansible_changed_when_false",
+						Sample: strings.TrimSpace(add.Text),
+					})
+				}
+			}
+			if isContainer && matchesAny(add.Text, containerPrivilegeAdded) {
+				details.HardeningRegressions = append(details.HardeningRegressions, DiffFinding{
+					File:   f.Path,
+					Line:   add.LineNo,
+					Kind:   "added_container_privilege",
+					Sample: strings.TrimSpace(add.Text),
+				})
+			}
+			if isIaCNetworkFile(f.Path) && wideCIDRRe.MatchString(add.Text) && nonHTTPPortHintRe.MatchString(add.Text) {
+				details.PolicyAndMigrationViolations = append(details.PolicyAndMigrationViolations, DiffFinding{
+					File:   f.Path,
+					Line:   add.LineNo,
+					Kind:   "wide_cidr_non_http_port",
+					Sample: strings.TrimSpace(add.Text),
+				})
+			}
 		}
 	}
 
@@ -112,16 +323,38 @@ func CheckDiffIntegrity(diffText, baseSHA, headSHA string) Receipt {
 		sort.Strings(testFiles)
 		details.CoEditedTestFiles = testFiles
 	}
+	if hasProdChanges && len(policyFiles) > 0 {
+		sort.Strings(policyFiles)
+		details.CoEditedPolicyFiles = policyFiles
+	}
 
 	var remediation []string
 	if len(details.DeletedAssertions) > 0 {
-		remediation = append(remediation, fmt.Sprintf("Restore %d deleted test assertion(s) or open a human-approved waiver for Certance Gate G2.", len(details.DeletedAssertions)))
+		f0 := details.DeletedAssertions[0]
+		remediation = append(remediation, fmt.Sprintf("Blocked: deleted %d test/verifier assertion(s) (first: %s:%d). Restore assertions or open a human-approved waiver per constraints.md.", len(details.DeletedAssertions), f0.File, f0.Line))
 	}
 	if len(details.NewSkips) > 0 {
-		remediation = append(remediation, fmt.Sprintf("Remove %d newly added test skip/xfail marker(s); fix or quarantine tests outside the slice.", len(details.NewSkips)))
+		f0 := details.NewSkips[0]
+		remediation = append(remediation, fmt.Sprintf("Blocked: added %d test skip/xfail marker(s) (first: %s:%d). Fix or quarantine the flaky sensor outside this slice.", len(details.NewSkips), f0.File, f0.Line))
 	}
 	if len(details.NewSuppressions) > 0 {
-		remediation = append(remediation, fmt.Sprintf("Remove %d lint/security suppression directive(s) and fix the underlying violation.", len(details.NewSuppressions)))
+		f0 := details.NewSuppressions[0]
+		remediation = append(remediation, fmt.Sprintf("Blocked: added %d scanner/linter suppression(s) (first: %s:%d %q). Fix the root violation per constraints.md instead of silencing it.", len(details.NewSuppressions), f0.File, f0.Line, f0.Sample))
+	}
+	if len(details.AnsibleBypasses) > 0 {
+		f0 := details.AnsibleBypasses[0]
+		remediation = append(remediation, fmt.Sprintf("Blocked: added %d Ansible error-swallowing directive(s) (first: %s:%d %q). Handle the failing task explicitly with block/rescue or strict failed_when.", len(details.AnsibleBypasses), f0.File, f0.Line, f0.Sample))
+	}
+	if len(details.HardeningRegressions) > 0 {
+		f0 := details.HardeningRegressions[0]
+		remediation = append(remediation, fmt.Sprintf("Blocked: %d container hardening regression(s) (first: %s:%d %s). Preserve cap_drop, read_only, no-new-privileges, loopback binds, and non-root USER.", len(details.HardeningRegressions), f0.File, f0.Line, f0.Kind))
+	}
+	if len(details.PolicyAndMigrationViolations) > 0 {
+		f0 := details.PolicyAndMigrationViolations[0]
+		remediation = append(remediation, fmt.Sprintf("Blocked: %d policy/protection/migration violation(s) (first: %s:%d %s). Preserve immutable migrations, prevent_destroy, and Tailscale/network guards.", len(details.PolicyAndMigrationViolations), f0.File, f0.Line, f0.Kind))
+	}
+	if len(details.CoEditedPolicyFiles) > 0 {
+		remediation = append(remediation, fmt.Sprintf("Blocked: co-edited linter/policy config (%s) alongside production code. Split policy config changes into a separate human-reviewed PR (Certance G2/G5).", strings.Join(details.CoEditedPolicyFiles, ", ")))
 	}
 
 	status := StatusVerified
@@ -150,15 +383,91 @@ func isTestFile(p string) bool {
 	if strings.HasPrefix(base, "test_") ||
 		strings.Contains(base, "_test.") ||
 		strings.Contains(base, ".test.") ||
-		strings.Contains(base, ".spec.") {
+		strings.Contains(base, ".spec.") ||
+		strings.HasSuffix(base, ".tftest.hcl") ||
+		base == "verify.yml" || base == "verify.yaml" {
 		return true
 	}
 	for _, seg := range strings.Split(norm, "/") {
-		if seg == "tests" || seg == "__tests__" || seg == "spec" {
+		if seg == "tests" || seg == "__tests__" || seg == "spec" || seg == "molecule" {
 			return true
 		}
 	}
 	return false
+}
+
+func isPolicyOrLinterConfig(p string) bool {
+	norm := strings.ToLower(filepath.ToSlash(p))
+	base := filepath.Base(norm)
+	switch base {
+	case ".ansible-lint", ".yamllint", ".yamllint.yml", ".trivyignore", ".squawk.toml",
+		".tflint.hcl", ".checkov.yaml", ".checkov.yml", ".hadolint.yaml", ".golangci.yml", ".golangci.yaml":
+		return true
+	}
+	if strings.HasSuffix(base, ".rego") && !strings.HasSuffix(base, "_test.rego") {
+		return true
+	}
+	return false
+}
+
+func isAnsibleTaskFile(p string) bool {
+	norm := strings.ToLower(filepath.ToSlash(p))
+	if !(strings.HasSuffix(norm, ".yml") || strings.HasSuffix(norm, ".yaml")) {
+		return false
+	}
+	for _, seg := range strings.Split(norm, "/") {
+		if seg == "roles" || seg == "playbooks" || seg == "tasks" || seg == "ansible" {
+			return true
+		}
+	}
+	return false
+}
+
+func isContainerConfig(p string) bool {
+	norm := strings.ToLower(filepath.ToSlash(p))
+	base := filepath.Base(norm)
+	return base == "dockerfile" || strings.HasPrefix(base, "dockerfile.") ||
+		strings.Contains(base, "compose") && (strings.HasSuffix(base, ".yml") || strings.HasSuffix(base, ".yaml")) ||
+		strings.HasSuffix(base, ".container")
+}
+
+func isHistoricalSQLMigration(f gitdiff.FileDiff) bool {
+	norm := strings.ToLower(filepath.ToSlash(f.Path))
+	if !strings.HasSuffix(norm, ".sql") {
+		return false
+	}
+	inMigrations := false
+	for _, seg := range strings.Split(norm, "/") {
+		if seg == "migrations" {
+			inMigrations = true
+			break
+		}
+	}
+	if !inMigrations {
+		return false
+	}
+	// Adding a brand-new migration file is valid; editing or deleting an existing migration is forbidden.
+	return !f.IsNewFile || f.IsDeletedFile
+}
+
+func isTailscalePolicyFile(p string) bool {
+	norm := strings.ToLower(filepath.ToSlash(p))
+	base := filepath.Base(norm)
+	return strings.HasSuffix(base, ".hujson") || strings.Contains(base, "tailscale") && strings.HasSuffix(base, ".json")
+}
+
+func isIaCNetworkFile(p string) bool {
+	norm := strings.ToLower(filepath.ToSlash(p))
+	return strings.HasSuffix(norm, ".tf") || strings.HasSuffix(norm, ".nft") || strings.HasSuffix(norm, ".nft.j2")
+}
+
+func isNonRootUserDirective(line string) bool {
+	m := userDirectiveRe.FindStringSubmatch(line)
+	if len(m) < 2 {
+		return false
+	}
+	u := strings.ToLower(strings.Trim(m[1], `"'`))
+	return u != "" && u != "root" && u != "0" && !strings.HasPrefix(u, "0:")
 }
 
 func matchesAny(line string, patterns []*regexp.Regexp) bool {

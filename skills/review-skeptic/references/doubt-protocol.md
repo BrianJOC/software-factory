@@ -8,6 +8,7 @@
    - Null/empty/boundary inputs, concurrency races, partial failure, retry idempotency, timeout behavior.
    - Multi-tenant or privilege-boundary leakage.
    - "Consistent changes" where production code and tests moved in lockstep around a broken contract.
+   - IaC & container regressions: weakened `cap_drop`/`read_only`/loopback binds, `ignore_errors`/`failed_when: false`, co-edited linter or policy configs, missing `create_before_destroy` stateful replacement guards, or backups sharing write credentials with the target workload.
 4. **RECONCILE:** Verify every hypothesis directly against the actual diff and code symbols (`Read`/`Grep`). Discard hypotheses disproven by code; retain only grounded, falsifiable failures.
 5. **STOP:** Emit `verdict.json` and terminate. Never exceed `cycle_index == max_cycles` (`<= 3`); escalate unresolved cycle-3 challenges to human decision.
 

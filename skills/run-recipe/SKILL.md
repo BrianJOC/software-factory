@@ -5,7 +5,7 @@ description: >-
   using trellis-run as the deterministic state ledger and spawning isolated
   parallel subagents for ready slices and review councils. Use when executing
   a tiered factory recipe in your active session. Do not use for ad-hoc edits.
-license: MIT
+license: FSL-1.1-ALv2
 compatibility: Workspace with trellis-run and verify-gate binaries on PATH.
 metadata:
   version: "1.0.0"

@@ -5,7 +5,7 @@ description: >-
   or repeated review bounces, routing permanent fixes up the Inverted Pyramid
   instead of bloating prose. Use after recurring failures or reverts. Do not
   use for routine feature development.
-license: MIT
+license: FSL-1.1-ALv2
 compatibility: Workspace with read/write access to .trellis/postmortems/.
 metadata:
   version: "1.0.0"

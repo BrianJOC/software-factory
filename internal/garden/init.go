@@ -10,6 +10,7 @@ import (
 // InitOptions configures non-destructive garden repository scaffolding.
 type InitOptions struct {
 	WithStarters bool
+	Maturity     string
 }
 
 // InitResult reports created and preserved paths.
@@ -24,7 +25,13 @@ var defaultGitignoreEntries = []string{
 	".env",
 	".env.*",
 	"!.env.example",
+	"*.tfstate",
+	"*.tfstate.*",
+	"*.tfplan",
+	".claude/settings.local.json",
 	".trellis/tmp/",
+	".trellis/runs/",
+	".trellis/readiness-report.json",
 	"artifacts/",
 }
 
@@ -130,6 +137,22 @@ func InitGarden(targetDir string, opts InitOptions) (InitResult, error) {
 				return res, fmt.Errorf("write %s: %w", st.rel, err)
 			}
 			res.Created = append(res.Created, st.rel)
+		}
+	}
+
+	if opts.Maturity != "" {
+		if !ValidateMaturity(opts.Maturity) {
+			return res, fmt.Errorf("invalid maturity %q (expected mvp, maintained, or critical)", opts.Maturity)
+		}
+		cfgPath := filepath.Join(absTarget, ".trellis", "garden.yaml")
+		if _, err := os.Stat(cfgPath); err == nil {
+			res.Preserved = append(res.Preserved, ".trellis/garden.yaml")
+		} else {
+			content := fmt.Sprintf("schema_version: \"1.0.0\"\nmaturity: %s\n", opts.Maturity)
+			if err := os.WriteFile(cfgPath, []byte(content), 0o644); err != nil {
+				return res, fmt.Errorf("write .trellis/garden.yaml: %w", err)
+			}
+			res.Created = append(res.Created, ".trellis/garden.yaml")
 		}
 	}
 

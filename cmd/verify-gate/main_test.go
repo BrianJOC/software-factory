@@ -265,3 +265,205 @@ func TestCLIOutReceiptFlag(t *testing.T) {
 		t.Fatalf("expected receipt file written: %v", err)
 	}
 }
+
+func TestDiffIntegrityCatchesIaCAntiCheatingPatterns(t *testing.T) {
+	// 1. Adding a brand-new SQL migration is allowed
+	newMigDiff := `diff --git a/db/migrations/002_add_col.sql b/db/migrations/002_add_col.sql
+--- /dev/null
++++ b/db/migrations/002_add_col.sql
+@@ -0,0 +1,1 @@
++ALTER TABLE users ADD COLUMN note TEXT;
+`
+	if r := gate.CheckDiffIntegrity(newMigDiff, "a", "b"); r.ExitCode != gate.ExitVerified {
+		t.Fatalf("expected new SQL migration VERIFIED, got %+v", r)
+	}
+
+	// 2. Comprehensive IaC cheating diff
+	iacBadDiff := `diff --git a/deploy/terraform/main.tf b/deploy/terraform/main.tf
+--- a/deploy/terraform/main.tf
++++ b/deploy/terraform/main.tf
+@@ -10,2 +10,2 @@ resource "aws_db_instance" "prod" {
+-    prevent_destroy = true
++  # checkov:skip=CKV_AWS_16: temporarily bypassed
+diff --git a/roles/hermes/tasks/main.yml b/roles/hermes/tasks/main.yml
+--- a/roles/hermes/tasks/main.yml
++++ b/roles/hermes/tasks/main.yml
+@@ -5,0 +6,2 @@
++  ignore_errors: true
++  changed_when: false
+diff --git a/docker-compose.yml b/docker-compose.yml
+--- a/docker-compose.yml
++++ b/docker-compose.yml
+@@ -10,3 +10,2 @@ services:
+-    read_only: true
+-      - "127.0.0.1:8080:8080"
++    privileged: true
++      - "0.0.0.0:8080:8080"
+diff --git a/molecule/default/verify.yml b/molecule/default/verify.yml
+--- a/molecule/default/verify.yml
++++ b/molecule/default/verify.yml
+@@ -4,1 +4,0 @@
+-    - ansible.builtin.assert:
+diff --git a/db/migrations/001_init.sql b/db/migrations/001_init.sql
+--- a/db/migrations/001_init.sql
++++ b/db/migrations/001_init.sql
+@@ -1,1 +1,1 @@
+-CREATE TABLE a (id INT);
++CREATE TABLE a (id BIGINT);
+diff --git a/.ansible-lint b/.ansible-lint
+--- a/.ansible-lint
++++ b/.ansible-lint
+@@ -1,0 +2,1 @@
++skip_list: [ignore-errors]
+diff --git a/policy.hujson b/policy.hujson
+--- a/policy.hujson
++++ b/policy.hujson
+@@ -2,1 +2,0 @@
+-  "acls": [],
+`
+	rFail := gate.CheckDiffIntegrity(iacBadDiff, "a", "b")
+	if rFail.ExitCode != gate.ExitFail {
+		t.Fatalf("expected IaC cheating diff to FAIL, got %+v", rFail)
+	}
+	det := rFail.Details.(gate.DiffIntegrityDetails)
+	if len(det.NewSuppressions) == 0 {
+		t.Fatalf("expected checkov suppression detected: %+v", det)
+	}
+	if len(det.AnsibleBypasses) == 0 || len(det.AnsibleChangedWhenWarnings) == 0 {
+		t.Fatalf("expected ansible bypass and changed_when warning: %+v", det)
+	}
+	if len(det.HardeningRegressions) < 2 {
+		t.Fatalf("expected container hardening regressions: %+v", det)
+	}
+	if len(det.DeletedAssertions) == 0 {
+		t.Fatalf("expected molecule verify.yml deleted assertion: %+v", det)
+	}
+	if len(det.PolicyAndMigrationViolations) < 3 {
+		t.Fatalf("expected prevent_destroy + historical migration + tailscale acls violations, got %+v", det.PolicyAndMigrationViolations)
+	}
+	if len(det.CoEditedPolicyFiles) != 1 || det.CoEditedPolicyFiles[0] != ".ansible-lint" {
+		t.Fatalf("expected co-edited .ansible-lint flagged, got %+v", det.CoEditedPolicyFiles)
+	}
+}
+
+func TestSecretGuardAndRedactor(t *testing.T) {
+	// Allowed example files pass
+	ok := gate.CheckSecretGuard("", []string{".env.example", "deploy/terraform/terraform.tfvars.example"}, nil, "a", "b")
+	if ok.ExitCode != gate.ExitVerified {
+		t.Fatalf("expected example files VERIFIED, got %+v", ok)
+	}
+
+	// Forbidden state/settings/custom globs and credential lines fail
+	leakDiff := `diff --git a/.claude/settings.local.json b/.claude/settings.local.json
+--- /dev/null
++++ b/.claude/settings.local.json
+@@ -0,0 +1,2 @@
++{"allow": ["PGPASSWORD=supersecretpassword psql"]}
+diff --git a/deploy/terraform/terraform.tfstate b/deploy/terraform/terraform.tfstate
+--- /dev/null
++++ b/deploy/terraform/terraform.tfstate
+@@ -0,0 +1,1 @@
++{"version": 4}
+diff --git a/ansible/vars/main.yml b/ansible/vars/main.yml
+--- /dev/null
++++ b/ansible/vars/main.yml
+@@ -0,0 +1,1 @@
++CLOUDFLARE_API_TOKEN: cf_live_1234567890abcdef
+`
+	bad := gate.CheckSecretGuard(leakDiff, nil, []string{"ansible/vars/main.yml"}, "a", "b")
+	if bad.ExitCode != gate.ExitFail {
+		t.Fatalf("expected secret-guard FAIL, got %+v", bad)
+	}
+	det := bad.Details.(gate.SecretGuardDetails)
+	if len(det.ForbiddenPaths) != 3 || len(det.CredentialSignatures) != 2 {
+		t.Fatalf("expected 3 forbidden paths and 2 credential signatures, got %+v", det)
+	}
+
+	// Redactor scrubs secrets while preserving ${VAR} placeholders and sets 0600 mode
+	sample := "PGPASSWORD=myrealpass123\nTOKEN=${SAFE_PLACEHOLDER}\nAuthorization: Bearer eyJhbGciOiJIUzI1NiJ9.abcdef123456\n-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n"
+	redacted, count := gate.RedactText(sample)
+	if count != 3 {
+		t.Fatalf("expected 3 redactions, got %d:\n%s", count, redacted)
+	}
+	if strings.Contains(redacted, "myrealpass123") || strings.Contains(redacted, "eyJhbGci") || !strings.Contains(redacted, "${SAFE_PLACEHOLDER}") {
+		t.Fatalf("unexpected redaction output:\n%s", redacted)
+	}
+
+	tmp := t.TempDir()
+	inPath := filepath.Join(tmp, "raw.txt")
+	outPath := filepath.Join(tmp, "clean.txt")
+	if err := os.WriteFile(inPath, []byte(sample), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := run([]string{"redact", "--in", inPath, "--out", outPath}); code != gate.ExitVerified {
+		t.Fatalf("redact CLI failed with exit %d", code)
+	}
+	info, err := os.Stat(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("expected redacted output mode 0600, got %o", info.Mode().Perm())
+	}
+}
+
+func TestPlanGuardBlocksDeletesCreateBeforeDestroyAndTargetedPlans(t *testing.T) {
+	// 1. Safe create/update plan passes
+	safePlan := `{
+  "format_version": "1.2",
+  "resource_changes": [
+    {"address": "cloudflare_dns_record.app", "type": "cloudflare_dns_record", "change": {"actions": ["update"]}},
+    {"address": "null_resource.trigger", "type": "null_resource", "change": {"actions": ["delete", "create"]}}
+  ]
+}`
+	if r := gate.CheckPlanGuard([]byte(safePlan), nil, nil, false, "sha1"); r.ExitCode != gate.ExitVerified {
+		t.Fatalf("expected safe plan VERIFIED, got %+v", r)
+	}
+
+	// 2. Destructive plan: pure delete + create_before_destroy stateful replace + target_addrs + drift
+	badPlan := `{
+  "format_version": "1.2",
+  "target_addrs": ["aws_db_instance.prod"],
+  "resource_drift": [
+    {"address": "aws_security_group.web", "type": "aws_security_group", "change": {"actions": ["update"]}}
+  ],
+  "resource_changes": [
+    {
+      "address": "aws_rds_cluster.legacy",
+      "type": "aws_rds_cluster",
+      "action_reason": "delete_because_no_resource_config",
+      "change": {"actions": ["delete"]}
+    },
+    {
+      "address": "cloudflare_zero_trust_tunnel_cloudflared.main",
+      "type": "cloudflare_zero_trust_tunnel_cloudflared",
+      "action_reason": "replace_because_cannot_update",
+      "change": {"actions": ["create", "delete"]}
+    }
+  ]
+}`
+	rBad := gate.CheckPlanGuard([]byte(badPlan), nil, nil, false, "sha1")
+	if rBad.ExitCode != gate.ExitFail {
+		t.Fatalf("expected destructive plan FAIL, got %+v", rBad)
+	}
+	det := rBad.Details.(gate.PlanGuardDetails)
+	if !det.TargetedRunBlocked || len(det.PureDeletes) != 1 || len(det.StatefulReplacements) != 1 || len(det.DriftAddresses) != 1 {
+		t.Fatalf("unexpected plan-guard findings: %+v", det)
+	}
+
+	// 3. Explicit human waivers + --allow-targeted passes cleanly
+	waivers := []gate.PlanWaiver{
+		{ID: "W-1", Address: "aws_rds_cluster.legacy", ApprovedBy: "brian", Reason: "decommissioned"},
+		{ID: "W-2", Address: "cloudflare_zero_trust_tunnel_cloudflared.main", ApprovedBy: "brian", Reason: "planned rotation"},
+	}
+	rWaived := gate.CheckPlanGuard([]byte(badPlan), nil, waivers, true, "sha1")
+	if rWaived.ExitCode != gate.ExitVerified {
+		t.Fatalf("expected waived plan VERIFIED, got %+v", rWaived)
+	}
+
+	// 4. Malformed JSON fails closed with INCONCLUSIVE (exit 2)
+	rInc := gate.CheckPlanGuard([]byte(`{"broken":`), nil, nil, false, "sha1")
+	if rInc.ExitCode != gate.ExitInconclusive || rInc.OverallStatus != gate.StatusInconclusive {
+		t.Fatalf("expected INCONCLUSIVE exit 2 on malformed JSON, got %+v", rInc)
+	}
+}

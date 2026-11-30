@@ -5,7 +5,7 @@ description: >-
   tickets with AFK/HITL modes, typed DAG dependencies, write_allowlists, and
   100% active DEC-xxx coverage. Use when planning work into atomic tickets.
   Do not use for writing implementation code.
-license: MIT
+license: FSL-1.1-ALv2
 compatibility: Workspace with read/write access to .trellis/tickets/ and bin/verify-gate.
 metadata:
   version: "1.0.0"

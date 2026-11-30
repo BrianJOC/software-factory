@@ -6,10 +6,10 @@ Score incoming work across four risk dimensions rather than estimated line count
 
 | Dimension | Low | Medium | High |
 | :--- | :--- | :--- | :--- |
-| **Consequence** | Cosmetic, internal helper, localized bug | Reversible feature touching 1–2 modules/schemas | Security, tenancy, billing, data migration, core contract |
-| **Uncertainty** | Clear cause and single known fix | Multiple valid approaches or unclear edge cases | Novel architecture, distributed state, unknown failure modes |
-| **Reversibility** | Instant `git revert` or feature flag | Requires coordinated deploy or minor backfill | One-way door: irreversible schema, external API, or data loss risk |
-| **Evidence Strength** | Weak or manual-only proof | Unit + integration tests | Deterministic contract, dual-tenant, or formal verification proof |
+| **Consequence** | Cosmetic, internal helper, localized bug | Reversible feature touching 1–2 modules/schemas | Security, tenancy, billing, data migration, core contract, firewall/SSH/overlay access, or stateful cloud resources |
+| **Uncertainty** | Clear cause and single known fix | Multiple valid approaches or unclear edge cases | Novel architecture, distributed state, unknown failure modes, or un-mockable cloud/edge API changes |
+| **Reversibility** | Instant `git revert` or feature flag | Requires coordinated deploy or minor backfill | One-way door: irreversible schema, external API, destructive IaC replace/destroy, host lockout, or non-`git-revert`able live state |
+| **Evidence Strength** | Weak or manual-only proof | Unit + integration tests | Deterministic contract, dual-tenant, ephemeral converge/idempotency, or plan-guard + recovery proof |
 
 ## Tier Routing Matrix
 

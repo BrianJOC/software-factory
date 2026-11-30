@@ -130,6 +130,85 @@ func TestPromoteSkillFromInbox(t *testing.T) {
 	}
 }
 
+func TestGraduatedMaturityAndNestedIaCDetection(t *testing.T) {
+	tmp := t.TempDir()
+	mustWrite(t, filepath.Join(tmp, "go.mod"), "module hybrid\n\ngo 1.24\n")
+	mustWrite(t, filepath.Join(tmp, "docker-compose.yml"), "services: {}\n")
+	mustWrite(t, filepath.Join(tmp, "atlas.hcl"), "env \"local\" {}\n")
+	mustWrite(t, filepath.Join(tmp, "deploy/terraform/main.tf"), "terraform {}\n")
+	mustWrite(t, filepath.Join(tmp, "deploy/terraform/terraform.tfstate"), "{}\n")
+	mustWrite(t, filepath.Join(tmp, "deploy/ansible/ansible.cfg"), "[defaults]\n")
+	mustWrite(t, filepath.Join(tmp, "deploy/ansible/.ansible-lint"), "profile: safety\n")
+	mustWrite(t, filepath.Join(tmp, "AGENTS.md"), "# AGENTS.md\n\n- test: go test ./...\n")
+
+	// Scaffold mvp garden config + .gitignore hygiene
+	if _, err := garden.InitGarden(tmp, garden.InitOptions{Maturity: garden.MaturityMVP}); err != nil {
+		t.Fatalf("InitGarden mvp failed: %v", err)
+	}
+
+	// MVP passes Day-1 Safe Floor even without CI/constraints/feature-map and with WARN on local tfstate
+	rMVP := garden.AuditGarden(tmp)
+	if rMVP.Maturity != garden.MaturityMVP || rMVP.OverallStatus != garden.AuditReady || rMVP.ExitCode != 0 {
+		t.Fatalf("expected mvp READY, got %+v", rMVP)
+	}
+	wantStacks := map[string]bool{"go": true, "docker": true, "sql-migrations": true, "terraform": true, "ansible": true}
+	for _, s := range rMVP.DetectedStacks {
+		delete(wantStacks, s)
+	}
+	if len(wantStacks) != 0 {
+		t.Fatalf("missing detected stacks %v in %v", wantStacks, rMVP.DetectedStacks)
+	}
+	assertCheckStatus(t, rMVP, "layer2_boundary", "PASS")
+	assertCheckStatus(t, rMVP, "no_local_tfstate", "WARN")
+
+	// Maintained fails due to local tfstate + missing constraints/CI
+	rMaint := garden.AuditGardenWithOptions(tmp, garden.AuditOptions{Maturity: garden.MaturityMaintained})
+	if rMaint.OverallStatus != garden.AuditGapsFound || rMaint.ExitCode != 1 {
+		t.Fatalf("expected maintained GAPS_FOUND, got %+v", rMaint)
+	}
+	assertCheckStatus(t, rMaint, "no_local_tfstate", "FAIL")
+
+	// Remove local tfstate and satisfy maintained requirements
+	_ = os.Remove(filepath.Join(tmp, "deploy/terraform/terraform.tfstate"))
+	mustWrite(t, filepath.Join(tmp, "constraints.md"), "# constraints\n")
+	mustWrite(t, filepath.Join(tmp, ".github/workflows/ci.yml"), "name: CI\n")
+	rMaintOK := garden.AuditGardenWithOptions(tmp, garden.AuditOptions{Maturity: garden.MaturityMaintained})
+	if rMaintOK.OverallStatus != garden.AuditReady || rMaintOK.ExitCode != 0 {
+		t.Fatalf("expected maintained READY after fixes, got %+v", rMaintOK)
+	}
+
+	// Critical fails until toolchain pin + feature-map exist
+	rCrit := garden.AuditGardenWithOptions(tmp, garden.AuditOptions{Maturity: garden.MaturityCritical})
+	if rCrit.OverallStatus != garden.AuditGapsFound || rCrit.ExitCode != 1 {
+		t.Fatalf("expected critical GAPS_FOUND without feature-map/pin, got %+v", rCrit)
+	}
+	mustWrite(t, filepath.Join(tmp, "deploy/terraform/.terraform.lock.hcl"), "# lock\n")
+	mustWrite(t, filepath.Join(tmp, "feature-map.md"), "# feature-map\n")
+	rCritOK := garden.AuditGardenWithOptions(tmp, garden.AuditOptions{Maturity: garden.MaturityCritical})
+	if rCritOK.OverallStatus != garden.AuditReady || rCritOK.ExitCode != 0 {
+		t.Fatalf("expected critical READY, got %+v", rCritOK)
+	}
+
+	// Invalid maturity fails closed with exit 2
+	rBad := garden.AuditGardenWithOptions(tmp, garden.AuditOptions{Maturity: "invalid"})
+	if rBad.OverallStatus != garden.AuditInconclusive || rBad.ExitCode != 2 {
+		t.Fatalf("expected INCONCLUSIVE exit 2 for invalid maturity, got %+v", rBad)
+	}
+}
+
+func assertCheckStatus(t *testing.T, r garden.ReadinessReport, id, want string) {
+	t.Helper()
+	for _, c := range r.Checks {
+		if c.ID == id {
+			if c.Status != want {
+				t.Fatalf("check %s: got status %s, want %s (detail=%s)", id, c.Status, want, c.Detail)
+			}
+			return
+		}
+	}
+	t.Fatalf("check %s not found in report: %+v", id, r.Checks)
+}
+
 func mustWrite(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

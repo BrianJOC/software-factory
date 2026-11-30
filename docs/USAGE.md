@@ -42,12 +42,24 @@ go install github.com/BrianJOC/software-factory/cmd/...@latest
 
 ## 3. Onboard a New or Brownfield Repository (Garden Tending)
 
+Pick a graduated maturity level (`mvp` for a <10 min Day-1 Safe Floor, `maintained` default, or `critical` for high-assurance production):
+
 ```bash
+garden-init init --target /path/to/repo --with-starters --maturity mvp
 garden-init audit --target /path/to/repo --json --out /path/to/repo/.trellis/readiness-report.json
-garden-init init --target /path/to/repo --with-starters
 garden-init sync --target /path/to/repo --factory /path/to/software-factory --readonly
 ```
 Then invoke **`/tend-garden`** inside your agent to craft `<80`-line `AGENTS.md`, `constraints.md`, `feature-map.md`, and a shrink-only Layer 2 boundary (`garden-init ratchet --tool <name> --violations <n> --tighten`).
+
+### Infrastructure-as-Code & Hybrid Monorepo Gates
+
+```bash
+verify-gate diff-integrity --base origin/main --head HEAD   # catches IaC suppressions, Ansible bypasses, container regressions, edited migrations
+verify-gate secret-guard --staged                           # blocks *.tfstate*, *.tfvars, .claude/settings.local.json, custom forbidden_globs, & leaked tokens
+verify-gate plan-guard --plan plan.json --repo .            # blocks unwaived pure deletes, create_before_destroy stateful replacements, & -target plans
+verify-gate redact --in raw-evidence.md --out evidence.md   # scrubs secrets and writes mode 0600
+```
+Use `.trellis/recipes/infra-change.recipe.yaml` (and the reusable SHA-pinned CI template in [docs/templates/github-actions-iac-two-stage.yml](templates/github-actions-iac-two-stage.yml)) for two-stage Plan → HITL Approve → Apply workflows.
 
 ---
 

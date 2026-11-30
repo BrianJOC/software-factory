@@ -18,9 +18,11 @@ type ChangedLine struct {
 
 // FileDiff holds parsed additions and deletions for one file in a unified diff.
 type FileDiff struct {
-	Path    string
-	Added   []ChangedLine
-	Deleted []ChangedLine
+	Path          string
+	IsNewFile     bool
+	IsDeletedFile bool
+	Added         []ChangedLine
+	Deleted       []ChangedLine
 }
 
 // ParseUnifiedDiff parses a unified git diff into per-file added and deleted lines.
@@ -57,7 +59,15 @@ func ParseUnifiedDiff(diffText string) []FileDiff {
 			current.Path = strings.TrimPrefix(line, "+++ b/")
 			continue
 		}
-		if strings.HasPrefix(line, "+++ /dev/null") || strings.HasPrefix(line, "--- ") {
+		if strings.HasPrefix(line, "+++ /dev/null") {
+			current.IsDeletedFile = true
+			continue
+		}
+		if strings.HasPrefix(line, "--- /dev/null") {
+			current.IsNewFile = true
+			continue
+		}
+		if strings.HasPrefix(line, "--- ") {
 			continue
 		}
 		if strings.HasPrefix(line, "@@ ") {
@@ -150,6 +160,42 @@ func RunGitChangedFiles(repoDir, base, head string) ([]string, error) {
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		return nil, fmt.Errorf("git %s: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	var files []string
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		if s := strings.TrimSpace(line); s != "" {
+			files = append(files, filepath.ToSlash(s))
+		}
+	}
+	return files, nil
+}
+
+// RunGitStagedDiff executes `git diff --cached --unified=0 --no-color` in repoDir.
+func RunGitStagedDiff(repoDir string) (string, error) {
+	cmd := exec.Command("git", "diff", "--cached", "--unified=0", "--no-color")
+	if repoDir != "" {
+		cmd.Dir = repoDir
+	}
+	var out, stderr bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("git diff --cached: %w (%s)", err, strings.TrimSpace(stderr.String()))
+	}
+	return out.String(), nil
+}
+
+// RunGitStagedFiles returns staged file paths in repoDir.
+func RunGitStagedFiles(repoDir string) ([]string, error) {
+	cmd := exec.Command("git", "diff", "--cached", "--name-only")
+	if repoDir != "" {
+		cmd.Dir = repoDir
+	}
+	var out, stderr bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("git diff --cached --name-only: %w (%s)", err, strings.TrimSpace(stderr.String()))
 	}
 	var files []string
 	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {

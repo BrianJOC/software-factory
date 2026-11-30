@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://software-factory.local/schemas/garden-config.schema.json",
+  "title": "Garden Repository Maturity & Guardrails Config",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "maturity"],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "maturity": {
+      "type": "string",
+      "enum": ["mvp", "maintained", "critical"]
+    },
+    "forbidden_globs": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "protected_resource_types": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "waivers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "rule", "target", "approved_by", "reason"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "rule": { "type": "string", "minLength": 1 },
+          "target": { "type": "string", "minLength": 1 },
+          "approved_by": { "type": "string", "minLength": 1 },
+          "reason": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

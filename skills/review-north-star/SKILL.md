@@ -5,7 +5,7 @@ description: >-
   handoff.yaml, and active DEC-xxx decisions while ignoring builder chat
   history. Outputs verdict.json (PASS, CHALLENGE, BLOCK). Use to catch goal
   drift and yak-shaving. Do not use for writing code.
-license: MIT
+license: FSL-1.1-ALv2
 compatibility: Read-only ephemeral workspace with handoff.yaml, spec, diff, and receipts.
 metadata:
   version: "1.0.0"
