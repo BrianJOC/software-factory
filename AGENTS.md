@@ -16,7 +16,7 @@ Runtime-agnostic, composable software factory conforming to `agentskills.io`.
 
 ## Commands (Hermit)
 Run `. bin/activate-hermit` first, or invoke tools via `./bin/` and `make`:
-- Build / install static CLIs (`dist/` → `~/bin`): `make build` / `make install`
+- Build / install static CLIs (`dist/` → `/opt/homebrew/bin` or `~/bin`): `make build` / `make install`
 - Cross-compile Linux binaries: `make build-linux-amd64` / `make build-linux-arm64`
 - Validate factory, manifests, & recipes: `./bin/validate-factory --strict --check-recipes`
 - Run deterministic gates: `./bin/verify-gate <diff-integrity|blast-radius|decision-coverage>`

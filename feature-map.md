@@ -5,4 +5,4 @@
 | `factory-validation` | `./bin/validate-factory --strict --check-recipes` | `cli-contract` | `make check` | stdout exit 0 |
 | `verify-gate-suite` | `./bin/verify-gate {diff-integrity,blast-radius,decision-coverage}` | `cli-contract` | `./bin/go test -count=1 ./cmd/verify-gate/...` | JSON SHA-256 receipt |
 | `garden-onboarding` | `./bin/garden-init {init,sync,audit,ratchet,promote}` | `cli-contract` | `./bin/garden-init audit --target . --json` | `.trellis/readiness-report.json` |
-| `trellis-state-machine` | `./bin/trellis-run {start,status,approve,resume,verify-audit}` | `cli-contract` | `./bin/go test -count=1 ./cmd/trellis-run/...` | `.trellis/runs/<id>/phase-state.json` |
+| `trellis-state-machine` | `./bin/trellis-run {start,status,next,complete-stage,approve,resume,verify-audit}` | `cli-contract` | `./bin/go test -count=1 ./cmd/trellis-run/...` | `.trellis/runs/<id>/phase-state.json` |

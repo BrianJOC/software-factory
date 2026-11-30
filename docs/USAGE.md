@@ -4,7 +4,7 @@
 
 ### Local Workstation (from this clone)
 ```bash
-make install   # installs validate-factory, verify-gate, garden-init, trellis-run into ~/bin
+make install   # installs validate-factory, verify-gate, garden-init, trellis-run into /opt/homebrew/bin (if writable) or ~/bin
 ```
 
 ### Any Other Machine / CI (once pushed to GitHub)

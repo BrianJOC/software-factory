@@ -33,6 +33,7 @@ venv/
 # Ephemeral agent, sandbox, and runtime verification outputs
 .trellis/tmp/
 .trellis/runs/
+.trellis/readiness-report.json
 artifacts/
 *.log
 .claude/settings.local.json

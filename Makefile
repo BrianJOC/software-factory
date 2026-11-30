@@ -2,7 +2,8 @@
 
 GO := ./bin/go
 LDFLAGS := -s -w
-PREFIX ?= $(HOME)/bin
+DEFAULT_PREFIX := $(shell if [ -d /opt/homebrew/bin ] && [ -w /opt/homebrew/bin ]; then echo /opt/homebrew/bin; else echo "$(HOME)/bin"; fi)
+PREFIX ?= $(DEFAULT_PREFIX)
 
 build:
 	@mkdir -p dist
