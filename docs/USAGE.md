@@ -1,0 +1,62 @@
+# Software Factory — Usage & Multi-Runtime Guide
+
+## 1. Install the 4 Deterministic Go CLIs
+
+### Local Workstation (from this clone)
+```bash
+make install   # installs validate-factory, verify-gate, garden-init, trellis-run into ~/bin
+```
+
+### Any Other Machine / CI (once pushed to GitHub)
+```bash
+go install github.com/BrianJOC/software-factory/cmd/...@latest
+```
+
+---
+
+## 2. Load `software-factory` Into Your Agent Runtime
+
+- **Antigravity (`agy`):** Install as a plugin using `.antigravity-plugin/plugin.json` (or sync SHA-pinned skills into `<garden>/.agents/skills/` via `garden-init sync`). Invoke skills explicitly via `/tend-garden`, `/grill-and-size`, `/review-skeptic`, etc.
+- **Claude Code:** Install via `.claude-plugin/plugin.json` (or pass `--add-dir <garden>/.agents/skills`). Never mirror skills into both `.agents/skills/` and `.claude/skills/` if Cursor/VS Code is also used.
+- **OpenAI Codex CLI:** Install via root `plugin.json` / `.agents/plugins/marketplace.json`, or use `<garden>/.agents/skills/` (explicit-only review/gardening skills ship `agents/openai.yaml` sidecars with `allow_implicit_invocation: false`).
+- **Gemini CLI:** Install via `gemini-extension.json` (`--ref <40-char-sha>`) or vendor into `<garden>/.agents/skills/` for container sandboxes.
+- **Hermes Agent (Read-Only Canonical + Staged Promotion Inbox):**
+  ```yaml
+  # ~/.hermes/config.yaml
+  memory:
+    write_approval: true
+  skills:
+    write_approval: true
+    create_dir: ~/.hermes/factory-inbox
+    external_dirs:
+      - ~/.hermes/factory-inbox                          # Workaround for hermes-agent#108157
+      - ~/.local/share/software-factory/pinned/skills    # OS read-only (chmod -R a-w)
+  ```
+  Promote a vetted skill from your Hermes inbox onto a feature branch of `software-factory`:
+  ```bash
+  garden-init promote --from ~/.hermes/factory-inbox/<skill> --factory /path/to/software-factory
+  make check
+  ```
+
+---
+
+## 3. Onboard a New or Brownfield Repository (Garden Tending)
+
+```bash
+garden-init audit --target /path/to/repo --json --out /path/to/repo/.trellis/readiness-report.json
+garden-init init --target /path/to/repo --with-starters
+garden-init sync --target /path/to/repo --factory /path/to/software-factory --readonly
+```
+Then invoke **`/tend-garden`** inside your agent to craft `<80`-line `AGENTS.md`, `constraints.md`, `feature-map.md`, and a shrink-only Layer 2 boundary (`garden-init ratchet --tool <name> --violations <n> --tighten`).
+
+---
+
+## 4. Run Recipes in Model A (Inside Your Agent — Zero Extra API Keys)
+
+Just invoke **`/run-recipe`** (or `$run-recipe` / `/skill run-recipe`) and point it at a recipe file (for example, `.trellis/recipes/tier-3-heavy.recipe.yaml`). The skill drives the deterministic loop automatically via `trellis-run`:
+
+- Spawns parallel isolated subagents for unblocked `AFK` tickets and 3-persona fresh-context reviews using your existing subscription.
+- Uses `trellis-run complete-stage` for completed agent stages (mechanically blocked from bypassing `human_approval` gates).
+- Stops and waits for your explicit sign-off (`trellis-run approve`) only on `human_approval` gates and `HITL`-tagged tickets.
+
+*(For unattended CI or cross-vendor headless runs with API keys and `sops exec-env`, pass `--mode exec` to `trellis-run start`.)*

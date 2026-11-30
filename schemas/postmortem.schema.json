@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://software-factory.local/schemas/postmortem.schema.json",
+  "title": "Trellis Postmortem Routing Record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "postmortem_id",
+    "trigger_source",
+    "recurrence_count",
+    "linked_traces",
+    "root_cause_class",
+    "pyramid_routing",
+    "proof_and_retirement"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "postmortem_id": {
+      "type": "string",
+      "pattern": "^PM-[A-Za-z0-9-]+$"
+    },
+    "trigger_source": {
+      "type": "string",
+      "enum": ["prod_incident", "pr_revert", "repeated_review_comment", "eval_regression"]
+    },
+    "recurrence_count": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "linked_traces": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["session_id", "pr_url", "fault_edit_index", "ghost_nodes"],
+        "properties": {
+          "session_id": { "type": "string", "minLength": 1 },
+          "pr_url": { "type": "string", "minLength": 1 },
+          "fault_edit_index": { "type": "integer", "minimum": 0 },
+          "ghost_nodes": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
+    "root_cause_class": {
+      "type": "string",
+      "enum": [
+        "missing_context",
+        "ignored_convention",
+        "lost_subagent_handoff",
+        "hallucinated_api",
+        "plan_drift",
+        "tool_permission"
+      ]
+    },
+    "pyramid_routing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target_layer", "prose_bloating_rejected_reason", "permanent_artifacts"],
+      "properties": {
+        "target_layer": {
+          "type": "string",
+          "enum": [
+            "code_api_redesign",
+            "static_analysis_and_hook",
+            "runtime_verification",
+            "prose_last_resort"
+          ]
+        },
+        "prose_bloating_rejected_reason": { "type": "string", "minLength": 1 },
+        "permanent_artifacts": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "path", "remediation_message"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "api_redesign",
+                  "semgrep_rule",
+                  "boundary_rule",
+                  "pre_edit_hook",
+                  "regression_test",
+                  "minimal_prose"
+                ]
+              },
+              "path": { "type": "string", "minLength": 1 },
+              "remediation_message": { "type": "string", "minLength": 1 },
+              "fail_closed_exit_code": { "type": "integer", "minimum": 1 }
+            }
+          }
+        }
+      }
+    },
+    "proof_and_retirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "holdout_split_pct",
+        "scorecard_metrics",
+        "review_after_days",
+        "retirement_rule",
+        "approved_by"
+      ],
+      "properties": {
+        "holdout_split_pct": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "scorecard_metrics": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["triggered_count", "recurred_count", "prevented_count"],
+          "properties": {
+            "triggered_count": { "type": "integer", "minimum": 0 },
+            "recurred_count": { "type": "integer", "minimum": 0 },
+            "prevented_count": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "review_after_days": { "type": "integer", "minimum": 1 },
+        "retirement_rule": { "type": "string", "minLength": 1 },
+        "approved_by": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

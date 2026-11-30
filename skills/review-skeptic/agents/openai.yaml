@@ -1,0 +1,5 @@
+interface:
+  display_name: "Skeptical Senior Review"
+  short_description: "Adversarial pre-merge diff review applying Doubt-Driven Development and Chesterton's Fence."
+policy:
+  allow_implicit_invocation: false

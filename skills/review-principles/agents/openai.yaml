@@ -1,0 +1,5 @@
+interface:
+  display_name: "Principles & Craft Review"
+  short_description: "Audits constraints.md, architectural layering, and flags recurring weeds for lint graduation."
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,14 @@
+{
+  "name": "software-factory-marketplace",
+  "plugins": [
+    {
+      "name": "software-factory",
+      "source": {
+        "path": "."
+      },
+      "interface": {
+        "displayName": "Software Factory"
+      }
+    }
+  ]
+}

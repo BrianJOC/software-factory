@@ -1,0 +1,5 @@
+interface:
+  display_name: "Tend Garden (Onboarding & GC)"
+  short_description: "Audits and hardens greenfield/brownfield boundaries, shrink-only baselines, and repo legibility."
+policy:
+  allow_implicit_invocation: false

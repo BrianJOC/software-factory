@@ -1,0 +1,11 @@
+#!/usr/bin/env sh
+set -eu
+
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
+
+if [ -x "$REPO_ROOT/dist/trellis-run" ]; then
+  exec "$REPO_ROOT/dist/trellis-run" "$@"
+fi
+
+exec "$REPO_ROOT/bin/go" run "$REPO_ROOT/cmd/trellis-run" "$@"

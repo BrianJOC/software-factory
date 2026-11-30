@@ -1,0 +1,70 @@
+schema_version: "1.0.0"
+recipe_id: "tier-1-direct"
+tier: 1
+door_type: "two-way"
+stop_before_implementation: false
+description: "Low-risk two-way-door change: fast intake check, single vertical edit on frontier model with final-gate verify, fresh principles review, bounded PR."
+
+sandbox:
+  provider: "docker-microvm"
+  network_egress: "deny"
+  secrets_mounted: false
+  git_worktree: true
+
+stages:
+  - id: "intake_check"
+    kind: "agent_skill"
+    skill: "grill-and-size"
+    role: "intake_architect"
+    mode: "fast-check"
+    outputs: [".trellis/handoffs/latest.yaml"]
+
+  - id: "implement"
+    kind: "agent_skill"
+    skill: "implement-slice"
+    role: "slice_implementer_frontier"
+    context_isolation: "fresh"
+    max_turns: 40
+
+  - id: "verify_diff"
+    kind: "deterministic_gate"
+    command: "verify-gate diff-integrity --base origin/main --head HEAD --out .trellis/verdicts/diff-integrity.receipt.json"
+    execution_boundary: "out_of_band"
+    required_gates: ["G1_provenance", "G2_test_integrity"]
+    goal_gate: true
+    on_fail:
+      retry_target: "implement"
+      max_retries: 2
+
+  - id: "verify_blast_radius"
+    kind: "deterministic_gate"
+    command: "verify-gate blast-radius --ticket .trellis/tickets/active.md --base origin/main --head HEAD --out .trellis/verdicts/blast-radius.receipt.json"
+    execution_boundary: "out_of_band"
+    required_gates: ["G5_blast_radius"]
+    goal_gate: true
+    on_fail:
+      retry_target: "implement"
+      max_retries: 2
+
+  - id: "principles_review"
+    kind: "agent_skill"
+    skill: "review-principles"
+    role: "principles_reviewer_fast"
+    context_isolation: "fresh"
+    strip_builder_reasoning: true
+    output_schema: "schemas/verdict.schema.json"
+    goal_gate: true
+    on_challenge:
+      retry_target: "implement"
+      max_retries: 2
+
+  - id: "emit_pr"
+    kind: "safe_output"
+    capabilities:
+      create_pull_request:
+        max: 1
+        draft: false
+        labels: ["trellis:tier-1"]
+    attach_artifacts:
+      - ".trellis/verdicts/diff-integrity.receipt.json"
+      - ".trellis/verdicts/blast-radius.receipt.json"

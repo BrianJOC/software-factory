@@ -1,0 +1,5 @@
+interface:
+  display_name: "North Star Alignment Review"
+  short_description: "Verifies diff strictly against top-level handoff goal and DEC-xxx ledger without builder chat."
+policy:
+  allow_implicit_invocation: false

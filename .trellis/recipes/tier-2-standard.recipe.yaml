@@ -1,0 +1,91 @@
+schema_version: "1.0.0"
+recipe_id: "tier-2-standard"
+tier: 2
+door_type: "reversible"
+stop_before_implementation: true
+description: "Standard reversible feature: structured grilling, mandatory HITL stop, spec + hash, tracer-bullet slices, inner-loop fast builder, runtime verification, and 2-persona fresh-context review."
+
+sandbox:
+  provider: "docker-microvm"
+  network_egress: "deny"
+  secrets_mounted: false
+  git_worktree: true
+
+stages:
+  - id: "intake"
+    kind: "agent_skill"
+    skill: "grill-and-size"
+    role: "intake_architect"
+    outputs: [".trellis/handoffs/handoff.yaml"]
+
+  - id: "spec_authoring"
+    kind: "agent_skill"
+    skill: "draft-spec"
+    role: "intake_architect"
+    context_isolation: "fresh"
+    outputs: ["docs/specs/spec.md"]
+
+  - id: "spec_approval_gate"
+    kind: "human_approval"
+    stop_before_implementation: true
+    requires_artifact: ".trellis/handoffs/handoff.yaml"
+    freeze_hash_field: "specification.spec_hash"
+
+  - id: "slice_graph"
+    kind: "agent_skill"
+    skill: "slice-tickets"
+    role: "intake_architect"
+    context_isolation: "fresh"
+    post_check: "verify-gate decision-coverage --handoff .trellis/handoffs/handoff.yaml --tickets .trellis/tickets/"
+
+  - id: "build_frontier"
+    kind: "parallel_ready_frontier"
+    max_concurrency: 3
+    per_slice_pipeline:
+      - id: "code"
+        kind: "agent_skill"
+        skill: "implement-slice"
+        role: "slice_implementer_fast"
+        context_isolation: "fresh"
+      - id: "verify_gates"
+        kind: "deterministic_gate"
+        command: "verify-gate diff-integrity --base origin/main --head HEAD && verify-gate blast-radius --ticket ${slice.path} --handoff .trellis/handoffs/handoff.yaml --base origin/main --head HEAD"
+        execution_boundary: "out_of_band"
+        required_gates: ["G1_provenance", "G2_test_integrity", "G4_contract_check", "G5_blast_radius"]
+        goal_gate: true
+        on_fail:
+          retry_target: "code"
+          max_retries: 2
+      - id: "runtime_proof"
+        kind: "agent_skill"
+        skill: "verify-runtime"
+        role: "runtime_verifier"
+        context_isolation: "fresh"
+        required_gates: ["G3_behavioral_evidence"]
+        goal_gate: true
+
+  - id: "review_council"
+    kind: "parallel_review"
+    context_isolation: "fresh"
+    strip_builder_reasoning: true
+    output_schema: "schemas/verdict.schema.json"
+    goal_gate: true
+    tasks:
+      - skill: "review-principles"
+        role: "principles_reviewer_fast"
+      - skill: "review-north-star"
+        role: "adversarial_reviewer"
+    on_challenge:
+      retry_target: "build_frontier"
+      max_retries: 2
+
+  - id: "emit_pr"
+    kind: "safe_output"
+    capabilities:
+      create_pull_request:
+        max: 1
+        draft: false
+        labels: ["trellis:tier-2"]
+    attach_artifacts:
+      - ".trellis/handoffs/handoff.yaml"
+      - ".trellis/verdicts/"

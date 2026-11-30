@@ -1,0 +1,205 @@
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+
+	"github.com/BrianJOC/software-factory/internal/runner"
+)
+
+func main() {
+	os.Exit(run(os.Args[1:]))
+}
+
+func run(args []string) int {
+	if len(args) == 0 {
+		printUsage()
+		return 2
+	}
+	sub := args[0]
+	rest := args[1:]
+
+	switch sub {
+	case "start":
+		fs := flag.NewFlagSet("start", flag.ContinueOnError)
+		repo := fs.String("repo", ".", "repository root path")
+		recipe := fs.String("recipe", "", "path to .trellis/recipes/*.recipe.yaml")
+		runID := fs.String("run-id", "", "optional run identifier")
+		mode := fs.String("mode", runner.ModeInteractive, "execution mode: interactive | dry-run | exec")
+		sopsEnv := fs.String("sops-env", "", "optional encrypted secrets file for safe_output")
+		if err := fs.Parse(rest); err != nil {
+			return 2
+		}
+		if *recipe == "" {
+			fmt.Fprintln(os.Stderr, "start requires --recipe <path>")
+			return 2
+		}
+		st, err := runner.Start(runner.RunOptions{
+			RepoDir:     *repo,
+			RecipePath:  *recipe,
+			RunID:       *runID,
+			Mode:        *mode,
+			SopsEnvFile: *sopsEnv,
+		})
+		writeJSON(st)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
+			return 1
+		}
+		return exitForStatus(st.Status)
+
+	case "status":
+		fs := flag.NewFlagSet("status", flag.ContinueOnError)
+		repo := fs.String("repo", ".", "repository root path")
+		runID := fs.String("run", "", "run identifier")
+		if err := fs.Parse(rest); err != nil {
+			return 2
+		}
+		if *runID == "" {
+			fmt.Fprintln(os.Stderr, "status requires --run <id>")
+			return 2
+		}
+		st, err := runner.LoadState(*repo, *runID)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
+			return 2
+		}
+		writeJSON(st)
+		return 0
+
+	case "complete-stage":
+		fs := flag.NewFlagSet("complete-stage", flag.ContinueOnError)
+		repo := fs.String("repo", ".", "repository root path")
+		runID := fs.String("run", "", "run identifier")
+		stage := fs.String("stage", "", "stage ID (defaults to current paused stage)")
+		note := fs.String("note", "", "optional completion summary")
+		if err := fs.Parse(rest); err != nil {
+			return 2
+		}
+		if *runID == "" {
+			fmt.Fprintln(os.Stderr, "complete-stage requires --run <id>")
+			return 2
+		}
+		st, err := runner.CompleteStage(*repo, *runID, *stage, *note)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
+			return 1
+		}
+		writeJSON(st)
+		return 0
+
+	case "approve":
+		fs := flag.NewFlagSet("approve", flag.ContinueOnError)
+		repo := fs.String("repo", ".", "repository root path")
+		runID := fs.String("run", "", "run identifier")
+		stage := fs.String("stage", "", "stage ID (defaults to current paused stage)")
+		approver := fs.String("approver", "", "named human approver")
+		note := fs.String("note", "", "optional Explainability Bar attestation or approval note")
+		if err := fs.Parse(rest); err != nil {
+			return 2
+		}
+		if *runID == "" || *approver == "" {
+			fmt.Fprintln(os.Stderr, "approve requires --run <id> and --approver <name>")
+			return 2
+		}
+		st, err := runner.Approve(*repo, *runID, *stage, *approver, *note)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
+			return 1
+		}
+		writeJSON(st)
+		return 0
+
+	case "resume":
+		fs := flag.NewFlagSet("resume", flag.ContinueOnError)
+		repo := fs.String("repo", ".", "repository root path")
+		runID := fs.String("run", "", "run identifier")
+		sopsEnv := fs.String("sops-env", "", "optional encrypted secrets file for safe_output")
+		if err := fs.Parse(rest); err != nil {
+			return 2
+		}
+		if *runID == "" {
+			fmt.Fprintln(os.Stderr, "resume requires --run <id>")
+			return 2
+		}
+		st, err := runner.Resume(runner.RunOptions{
+			RepoDir:     *repo,
+			RunID:       *runID,
+			SopsEnvFile: *sopsEnv,
+		})
+		writeJSON(st)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
+			return 1
+		}
+		return exitForStatus(st.Status)
+
+	case "next":
+		fs := flag.NewFlagSet("next", flag.ContinueOnError)
+		repo := fs.String("repo", ".", "repository root path")
+		runID := fs.String("run", "", "run identifier")
+		if err := fs.Parse(rest); err != nil {
+			return 2
+		}
+		if *runID == "" {
+			fmt.Fprintln(os.Stderr, "next requires --run <id>")
+			return 2
+		}
+		na, err := runner.ComputeNextAction(*repo, *runID)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
+			return 2
+		}
+		writeJSON(na)
+		return 0
+
+	case "verify-audit":
+		fs := flag.NewFlagSet("verify-audit", flag.ContinueOnError)
+		repo := fs.String("repo", ".", "repository root path")
+		runID := fs.String("run", "", "run identifier")
+		if err := fs.Parse(rest); err != nil {
+			return 2
+		}
+		if *runID == "" {
+			fmt.Fprintln(os.Stderr, "verify-audit requires --run <id>")
+			return 2
+		}
+		count, err := runner.VerifyAuditChain(*repo, *runID)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "AUDIT CHAIN INVALID: %v\n", err)
+			return 1
+		}
+		writeJSON(map[string]any{
+			"run_id":          *runID,
+			"audit_chain":     "VERIFIED",
+			"entries_checked": count,
+		})
+		return 0
+
+	default:
+		fmt.Fprintf(os.Stderr, "unknown subcommand %q\n", sub)
+		printUsage()
+		return 2
+	}
+}
+
+func exitForStatus(status string) int {
+	switch status {
+	case runner.StatusCompleted, runner.StatusWaitingHITL:
+		return 0
+	default:
+		return 1
+	}
+}
+
+func writeJSON(v any) {
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(v)
+}
+
+func printUsage() {
+	fmt.Fprintln(os.Stderr, "Usage: trellis-run <start|status|next|complete-stage|approve|resume|verify-audit> [flags]")
+}

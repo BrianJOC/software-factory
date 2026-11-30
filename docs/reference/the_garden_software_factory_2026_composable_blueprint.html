@@ -1,0 +1,1805 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Garden &amp; Software Factory — 2026 Composable Blueprint</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            canvas: '#090e1a',
+            panel: '#0f172a',
+            panelAlt: '#131d33',
+            borderSubtle: '#1e293b',
+            garden: {
+              400: '#34d399',
+              500: '#10b981',
+              600: '#059669',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* Minimal custom styling for scrollbars, code readability, and subtle transitions */
+    html, body {
+      background-color: #090e1a;
+      color: #e2e8f0;
+      font-family: 'Inter', system-ui, sans-serif;
+    }
+    ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #090e1a;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+    .code-block {
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-size: 0.78rem;
+      line-height: 1.55;
+      tab-size: 2;
+    }
+    .syn-key { color: #38bdf8; }
+    .syn-str { color: #34d399; }
+    .syn-num { color: #fbbf24; }
+    .syn-bool { color: #f472b6; }
+    .syn-com { color: #64748b; font-style: italic; }
+  </style>
+</head>
+<body class="bg-canvas text-slate-200 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+
+  <!-- Toast Notification (replaces alert/confirm) -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden items-center gap-2.5 rounded-lg border border-emerald-500/40 bg-slate-900/95 px-4 py-2.5 text-sm font-medium text-emerald-300 shadow-xl backdrop-blur">
+    <svg class="h-4 w-4 text-emerald-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+    </svg>
+    <span id="toast-msg">Copied to clipboard</span>
+  </div>
+
+  <!-- Mobile Top Bar -->
+  <header class="sticky top-0 z-30 flex items-center justify-between border-b border-slate-800 bg-panel/95 px-4 py-3 backdrop-blur lg:hidden">
+    <div class="flex items-center gap-2.5">
+      <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 font-mono text-xs font-bold">GF</div>
+      <div>
+        <div class="text-sm font-semibold text-slate-100 leading-tight">Garden &amp; Factory</div>
+        <div class="text-[11px] font-mono text-slate-400">2026 Blueprint</div>
+      </div>
+    </div>
+    <button id="mobile-menu-btn" type="button" class="rounded-lg border border-slate-700 bg-slate-800/80 p-2 text-slate-300 hover:bg-slate-700 hover:text-white" aria-label="Toggle Navigation">
+      <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+      </svg>
+    </button>
+  </header>
+
+  <!-- Mobile Sidebar Backdrop -->
+  <div id="sidebar-backdrop" class="fixed inset-0 z-30 hidden bg-black/60 backdrop-blur-sm lg:hidden"></div>
+
+  <div class="flex min-h-screen">
+    <!-- Persistent Left Sidebar -->
+    <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 flex w-72 -translate-x-full flex-col border-r border-slate-800 bg-panel transition-transform duration-200 lg:static lg:translate-x-0">
+      <div class="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+        <div class="flex items-center gap-3">
+          <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 font-mono text-sm font-bold">GF</div>
+          <div>
+            <h1 class="text-sm font-bold tracking-tight text-slate-100">Garden &amp; Factory</h1>
+            <p class="text-[11px] font-mono text-emerald-400/90">2026 Composable Blueprint</p>
+          </div>
+        </div>
+        <button id="mobile-close-btn" type="button" class="rounded-md p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white lg:hidden" aria-label="Close Navigation">
+          <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <nav class="flex-1 space-y-1 overflow-y-auto px-3 py-4" aria-label="Primary Blueprint Views">
+        <div class="px-2 pb-1.5 text-[10px] font-mono font-semibold uppercase tracking-wider text-slate-500">Architecture Views</div>
+        <button data-view="overview" class="nav-btn flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors">
+          <span class="font-mono text-xs opacity-70">01</span>
+          <span>Overview &amp; Two-Repo</span>
+        </button>
+        <button data-view="simulator" class="nav-btn flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors">
+          <span class="font-mono text-xs opacity-70">02</span>
+          <span>Effort-Tier Simulator</span>
+        </button>
+        <button data-view="skills" class="nav-btn flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors">
+          <span class="font-mono text-xs opacity-70">03</span>
+          <span>Skill Catalog (10)</span>
+        </button>
+        <button data-view="trellis" class="nav-btn flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors">
+          <span class="font-mono text-xs opacity-70">04</span>
+          <span>Trellis Schemas &amp; Adapters</span>
+        </button>
+        <button data-view="portability" class="nav-btn flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors">
+          <span class="font-mono text-xs opacity-70">05</span>
+          <span>Cross-Runtime Matrix</span>
+        </button>
+        <button data-view="gardening" class="nav-btn flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors">
+          <span class="font-mono text-xs opacity-70">06</span>
+          <span>Pyramid &amp; 4-Wave Rollout</span>
+        </button>
+      </nav>
+
+      <div class="border-t border-slate-800 p-4">
+        <div class="rounded-lg border border-slate-800 bg-canvas/80 p-3">
+          <div class="flex items-center justify-between text-[11px] font-mono text-slate-400">
+            <span>SPEC STANDARD</span>
+            <span class="text-emerald-400">agentskills.io</span>
+          </div>
+          <div class="mt-1.5 flex items-center justify-between text-[11px] font-mono text-slate-400">
+            <span>ROLLOUT PROGRESS</span>
+            <span id="sidebar-progress-text" class="text-teal-300">0 / 12</span>
+          </div>
+          <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <div id="sidebar-progress-bar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="flex-1 overflow-x-hidden px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
+      <div class="mx-auto max-w-6xl space-y-8">
+
+        <!-- ========================================================= -->
+        <!-- VIEW 1: OVERVIEW & TWO-REPO ARCHITECTURE                  -->
+        <!-- ========================================================= -->
+        <section id="view-overview" class="view-section space-y-6">
+          <div class="flex flex-col gap-2 border-b border-slate-800 pb-5 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <div class="font-mono text-xs uppercase tracking-wider text-emerald-400">01 // Architecture Overview</div>
+              <h2 class="mt-1 text-2xl font-bold tracking-tight text-white">Two-Repo &amp; 3-Layer Decoupled Blueprint</h2>
+            </div>
+            <span class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 font-mono text-xs text-emerald-300">
+              <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
+              Deterministic-First • Runtime-Agnostic
+            </span>
+          </div>
+
+          <!-- Top KPI / Empirical Reality Strip -->
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div class="rounded-xl border border-slate-800 bg-panel p-4">
+              <div class="flex items-center justify-between">
+                <span class="font-mono text-[11px] font-semibold uppercase tracking-wider text-rose-400">AGENTS.md Bloat Penalty</span>
+                <span class="font-mono text-[10px] text-slate-500">ETH Zurich • Feb 2026</span>
+              </div>
+              <div class="mt-2 flex items-baseline gap-2">
+                <span class="text-xl font-bold text-white">-2% to -3%</span>
+                <span class="font-mono text-xs text-rose-400">+20–23% cost</span>
+              </div>
+              <p class="mt-1.5 text-xs leading-relaxed text-slate-400">Auto-generated context files degrade pass rates and inflate tokens. <strong class="text-slate-200">Rule: Cap prose &lt;100 lines.</strong></p>
+            </div>
+
+            <div class="rounded-xl border border-slate-800 bg-panel p-4">
+              <div class="flex items-center justify-between">
+                <span class="font-mono text-[11px] font-semibold uppercase tracking-wider text-amber-400">Harness Cost Asymmetry</span>
+                <span class="font-mono text-[10px] text-slate-500">Jain / Fowler • Oct 2026</span>
+              </div>
+              <div class="mt-2 flex items-baseline gap-2">
+                <span class="text-xl font-bold text-white">3/10 → 10/10</span>
+                <span class="font-mono text-xs text-amber-400">vs ~7× frontier tax</span>
+              </div>
+              <p class="mt-1.5 text-xs leading-relaxed text-slate-400">Inner-loop harnessing lifts cost-optimized models ($0.273) but penalizes frontier models ($2.68 vs $0.41) with zero gain.</p>
+            </div>
+
+            <div class="rounded-xl border border-slate-800 bg-panel p-4">
+              <div class="flex items-center justify-between">
+                <span class="font-mono text-[11px] font-semibold uppercase tracking-wider text-emerald-400">Closed-Loop Guardrails</span>
+                <span class="font-mono text-[10px] text-slate-500">Entelligence / Semgrep</span>
+              </div>
+              <div class="mt-2 flex items-baseline gap-2">
+                <span class="text-xl font-bold text-white">-53% comments</span>
+                <span class="font-mono text-xs text-emerald-400">3× fix rate</span>
+              </div>
+              <p class="mt-1.5 text-xs leading-relaxed text-slate-400">Pinpoint-Aggregate-Inject-Prove ($0.0023/sess). Write-time checks lift security fixes 10%→36% &amp; cut p75 time 21h→33m.</p>
+            </div>
+
+            <div class="rounded-xl border border-slate-800 bg-panel p-4">
+              <div class="flex items-center justify-between">
+                <span class="font-mono text-[11px] font-semibold uppercase tracking-wider text-cyan-400">AI PR Bottleneck</span>
+                <span class="font-mono text-[10px] text-slate-500">LinearB • 8.1M PRs</span>
+              </div>
+              <div class="mt-2 flex items-baseline gap-2">
+                <span class="text-xl font-bold text-white">32.7% merge</span>
+                <span class="font-mono text-xs text-cyan-400">vs 84.4% human</span>
+              </div>
+              <p class="mt-1.5 text-xs leading-relaxed text-slate-400">AI PRs are 2.6× larger and wait 4.6× longer. <strong class="text-slate-200">Fix: Thin vertical slices + Evidence Packets.</strong></p>
+            </div>
+          </div>
+
+          <!-- Interactive Two-Repo & 3-Layer Explorer -->
+          <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div class="lg:col-span-7 space-y-4">
+              <div class="flex items-center justify-between">
+                <h3 class="text-sm font-semibold text-white">Interactive Two-Repo &amp; 3-Layer Topology</h3>
+                <span class="font-mono text-[11px] text-slate-400">Click any node to inspect</span>
+              </div>
+
+              <div class="rounded-xl border border-slate-800 bg-panel p-5 space-y-4">
+                <!-- Repo 1 & Repo 2 Row -->
+                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <!-- Repo 1 Node -->
+                  <button type="button" data-node="factory" class="arch-node group text-left rounded-xl border-2 border-emerald-500/60 bg-emerald-950/20 p-4 transition-all hover:border-emerald-400">
+                    <div class="flex items-center justify-between">
+                      <span class="font-mono text-xs font-bold text-emerald-400">REPO 1 (CANONICAL)</span>
+                      <span class="rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">READ-ONLY</span>
+                    </div>
+                    <div class="mt-1.5 font-mono text-sm font-semibold text-white">software-factory/</div>
+                    <ul class="mt-2.5 space-y-1 font-mono text-[11px] text-slate-300">
+                      <li>• skills/ (10 passive agentskills.io)</li>
+                      <li>• workflows/ (Tier 1/2/3 + routing)</li>
+                      <li>• bin/ (ticket-ingest, verify-gate)</li>
+                      <li>• schemas/ &amp; templates/</li>
+                    </ul>
+                  </button>
+
+                  <!-- Repo 2 Node -->
+                  <button type="button" data-node="garden" class="arch-node group text-left rounded-xl border border-slate-700 bg-slate-900/70 p-4 transition-all hover:border-teal-400">
+                    <div class="flex items-center justify-between">
+                      <span class="font-mono text-xs font-bold text-teal-400">REPO 2 (PER PRODUCT)</span>
+                      <span class="rounded bg-teal-500/20 px-1.5 py-0.5 font-mono text-[10px] text-teal-300">WORKTREE</span>
+                    </div>
+                    <div class="mt-1.5 font-mono text-sm font-semibold text-white">garden-repo/</div>
+                    <ul class="mt-2.5 space-y-1 font-mono text-[11px] text-slate-300">
+                      <li>• AGENTS.md (&lt;100-line TOC)</li>
+                      <li>• constraints.md &amp; feature-map.md</li>
+                      <li>• tach.toml / .semgrep/</li>
+                      <li>• .trellis/ (handoffs, tickets, verdicts)</li>
+                    </ul>
+                  </button>
+                </div>
+
+                <!-- Connector Bar -->
+                <div class="flex items-center justify-center gap-3 py-1 font-mono text-[11px] text-slate-500">
+                  <span class="h-px flex-1 bg-slate-800"></span>
+                  <span>OS Read-Only Mount / Symlink Sync</span>
+                  <span class="h-px flex-1 bg-slate-800"></span>
+                </div>
+
+                <!-- Runtime Staging Area -->
+                <button type="button" data-node="staging" class="arch-node w-full text-left rounded-xl border border-dashed border-amber-500/50 bg-amber-950/15 p-4 transition-all hover:border-amber-400">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="font-mono text-xs font-bold text-amber-400">RUNTIME STAGING AREA // ~/.hermes/skills/ (Curator)</div>
+                    <span class="rounded bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] text-amber-300">PR + CI PROMOTION ONLY</span>
+                  </div>
+                  <p class="mt-1.5 text-xs text-slate-300">Captures day-to-day learnings locally without mutating canonical skills. Promoted to <code class="text-emerald-300">software-factory/</code> only via human-reviewed PR + CI validation (<code class="text-slate-200">skills-ref</code>, <code class="text-slate-200">skillcheck</code>, <code class="text-slate-200">agnix</code>, <code class="text-slate-200">skill-reach</code>, <code class="text-slate-200">skillevaluator</code>).</p>
+                </button>
+
+                <!-- 3-Layer Decoupled Stack -->
+                <div class="pt-2">
+                  <div class="mb-2 font-mono text-[10px] uppercase tracking-wider text-slate-500">3-Layer Decoupled Stack (Zero Vendor Lock-In)</div>
+                  <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <button type="button" data-node="layer-skills" class="arch-node rounded-lg border border-slate-700 bg-panelAlt p-3 text-left hover:border-emerald-400">
+                      <div class="font-mono text-[10px] text-emerald-400">LAYER 1</div>
+                      <div class="text-xs font-semibold text-white">Passive Skills</div>
+                      <div class="mt-0.5 text-[11px] text-slate-400">No sequencing logic</div>
+                    </button>
+                    <button type="button" data-node="layer-tools" class="arch-node rounded-lg border border-slate-700 bg-panelAlt p-3 text-left hover:border-cyan-400">
+                      <div class="font-mono text-[10px] text-cyan-400">LAYER 2</div>
+                      <div class="text-xs font-semibold text-white">Deterministic CLIs</div>
+                      <div class="mt-0.5 text-[11px] text-slate-400">Out-of-band truth</div>
+                    </button>
+                    <button type="button" data-node="layer-orch" class="arch-node rounded-lg border border-slate-700 bg-panelAlt p-3 text-left hover:border-purple-400">
+                      <div class="font-mono text-[10px] text-purple-400">LAYER 3</div>
+                      <div class="text-xs font-semibold text-white">Swappable Agents</div>
+                      <div class="mt-0.5 text-[11px] text-slate-400">Hermes / Claude / Codex</div>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Side Inspector Panel -->
+            <div class="lg:col-span-5">
+              <div class="sticky top-6 rounded-xl border border-slate-800 bg-panel p-5">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                  <div>
+                    <div id="insp-kicker" class="font-mono text-[11px] uppercase tracking-wider text-emerald-400">INSPECTOR // REPO 1</div>
+                    <h3 id="insp-title" class="mt-0.5 font-mono text-base font-bold text-white">software-factory/</h3>
+                  </div>
+                  <button id="insp-copy-btn" type="button" class="rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 font-mono text-[11px] text-slate-300 hover:bg-slate-700 hover:text-white">Copy Tree</button>
+                </div>
+
+                <div class="mt-4 space-y-4">
+                  <div>
+                    <div class="font-mono text-[10px] uppercase tracking-wider text-slate-500">Ownership &amp; Protection Boundary</div>
+                    <p id="insp-boundary" class="mt-1 text-xs leading-relaxed text-slate-300"></p>
+                  </div>
+
+                  <div>
+                    <div class="font-mono text-[10px] uppercase tracking-wider text-slate-500">Canonical Directory / Contract</div>
+                    <pre id="insp-tree" class="code-block mt-1.5 overflow-x-auto rounded-lg border border-slate-800 bg-canvas p-3 text-slate-300"></pre>
+                  </div>
+
+                  <div>
+                    <div class="font-mono text-[10px] uppercase tracking-wider text-slate-500">Non-Negotiable Invariants</div>
+                    <ul id="insp-invariants" class="mt-1.5 space-y-1.5 text-xs text-slate-300"></ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- VIEW 2: EFFORT-TIER SIMULATOR (TIER 1 / 2 / 3)            -->
+        <!-- ========================================================= -->
+        <section id="view-simulator" class="view-section hidden space-y-6">
+          <div class="flex flex-col gap-2 border-b border-slate-800 pb-5 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <div class="font-mono text-xs uppercase tracking-wider text-emerald-400">02 // Adaptive Ceremony</div>
+              <h2 class="mt-1 text-2xl font-bold tracking-tight text-white">Effort-Tier Simulator</h2>
+            </div>
+            <!-- 3-Way Toggle -->
+            <div class="inline-flex rounded-lg border border-slate-700 bg-panel p-1">
+              <button type="button" data-tier="1" class="tier-btn rounded-md px-3 py-1.5 font-mono text-xs font-semibold transition-colors">Tier 1: Direct</button>
+              <button type="button" data-tier="2" class="tier-btn rounded-md px-3 py-1.5 font-mono text-xs font-semibold transition-colors">Tier 2: Standard</button>
+              <button type="button" data-tier="3" class="tier-btn rounded-md px-3 py-1.5 font-mono text-xs font-semibold transition-colors">Tier 3: Heavy</button>
+            </div>
+          </div>
+
+          <!-- Risk & Door Profile Strip -->
+          <div id="tier-profile-strip" class="grid grid-cols-2 gap-3 sm:grid-cols-4"></div>
+
+          <!-- Visual Horizontal Pipeline -->
+          <div class="rounded-xl border border-slate-800 bg-panel p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-4">
+              <h3 class="text-sm font-semibold text-white">Active Execution Pipeline</h3>
+              <div class="flex flex-wrap items-center gap-3 font-mono text-[10px]">
+                <span class="flex items-center gap-1.5 text-emerald-300"><span class="h-2 w-2 rounded-full bg-emerald-400"></span>Passive Skill</span>
+                <span class="flex items-center gap-1.5 text-cyan-300"><span class="h-2 w-2 rounded-full bg-cyan-400"></span>Deterministic Gate</span>
+                <span class="flex items-center gap-1.5 text-amber-300"><span class="h-2 w-2 rounded-full bg-amber-400"></span>HITL Stop</span>
+                <span class="flex items-center gap-1.5 text-purple-300"><span class="h-2 w-2 rounded-full bg-purple-400"></span>Safe-Output Writer</span>
+              </div>
+            </div>
+            <div id="tier-pipeline" class="flex flex-wrap items-center gap-2"></div>
+          </div>
+
+          <!-- Model Routing & Review Council Grid -->
+          <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <div class="rounded-xl border border-slate-800 bg-panel p-5 space-y-3">
+              <div class="font-mono text-xs uppercase tracking-wider text-cyan-400">Model Routing &amp; Verification Cadence</div>
+              <div id="tier-routing" class="space-y-2.5 text-xs text-slate-300"></div>
+            </div>
+            <div class="rounded-xl border border-slate-800 bg-panel p-5 space-y-3">
+              <div class="font-mono text-xs uppercase tracking-wider text-amber-400">Active Review Council &amp; Certance Gates (G1–G5)</div>
+              <div id="tier-gates" class="space-y-2.5 text-xs text-slate-300"></div>
+            </div>
+          </div>
+
+          <!-- Live YAML Recipe Preview -->
+          <div class="rounded-xl border border-slate-800 bg-panel overflow-hidden">
+            <div class="flex items-center justify-between border-b border-slate-800 bg-panelAlt px-4 py-2.5">
+              <span id="tier-recipe-filename" class="font-mono text-xs text-emerald-300">.trellis/recipes/tier-2-standard.recipe.yaml</span>
+              <button id="copy-recipe-btn" type="button" class="rounded-md border border-slate-700 bg-slate-800 px-3 py-1 font-mono text-xs text-slate-200 hover:bg-slate-700">Copy YAML</button>
+            </div>
+            <pre id="tier-recipe-code" class="code-block overflow-x-auto bg-canvas p-4 text-slate-300"></pre>
+          </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- VIEW 3: COMPOSABLE SKILL CATALOG (agentskills.io)         -->
+        <!-- ========================================================= -->
+        <section id="view-skills" class="view-section hidden space-y-6">
+          <div class="flex flex-col gap-3 border-b border-slate-800 pb-5 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <div class="font-mono text-xs uppercase tracking-wider text-emerald-400">03 // Passive Domain Expertise</div>
+              <h2 class="mt-1 text-2xl font-bold tracking-tight text-white">Composable Skill Catalog (<code>agentskills.io</code>)</h2>
+            </div>
+            <div class="font-mono text-xs text-slate-400">10 Atomic Skills • 6 Standard Frontmatter Fields • &lt;500 Lines</div>
+          </div>
+
+          <!-- Search + Filter Pills -->
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <input id="skill-search" type="text" placeholder="Search skills, inputs, or personas..." class="w-full rounded-lg border border-slate-700 bg-panel px-3.5 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-emerald-500 focus:outline-none sm:max-w-xs" />
+            <div class="flex flex-wrap gap-2">
+              <button type="button" data-cat="All" class="cat-pill rounded-full px-3 py-1 font-mono text-xs font-medium transition-colors">All</button>
+              <button type="button" data-cat="Intake" class="cat-pill rounded-full px-3 py-1 font-mono text-xs font-medium transition-colors">Intake</button>
+              <button type="button" data-cat="Execution" class="cat-pill rounded-full px-3 py-1 font-mono text-xs font-medium transition-colors">Execution</button>
+              <button type="button" data-cat="Review Council" class="cat-pill rounded-full px-3 py-1 font-mono text-xs font-medium transition-colors">Review Council</button>
+              <button type="button" data-cat="Gardening" class="cat-pill rounded-full px-3 py-1 font-mono text-xs font-medium transition-colors">Gardening</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <!-- Skill Cards Grid -->
+            <div id="skill-grid" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:col-span-7"></div>
+
+            <!-- Skill Contract Detail Panel -->
+            <div class="lg:col-span-5">
+              <div id="skill-detail-panel" class="sticky top-6 rounded-xl border border-slate-800 bg-panel p-5 space-y-4">
+                <div class="flex items-start justify-between border-b border-slate-800 pb-3">
+                  <div>
+                    <span id="sd-cat" class="rounded bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-emerald-300">Intake</span>
+                    <h3 id="sd-name" class="mt-1.5 font-mono text-lg font-bold text-white">grill-and-size</h3>
+                  </div>
+                  <button id="sd-copy-btn" type="button" class="rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 font-mono text-[11px] text-slate-300 hover:bg-slate-700 hover:text-white">Copy SKILL.md</button>
+                </div>
+                <p id="sd-desc" class="text-xs leading-relaxed text-slate-300"></p>
+                <div class="grid grid-cols-2 gap-3 text-xs">
+                  <div class="rounded-lg border border-slate-800 bg-canvas p-2.5">
+                    <div class="font-mono text-[10px] uppercase text-slate-500">Inputs</div>
+                    <div id="sd-inputs" class="mt-1 font-mono text-[11px] text-slate-200"></div>
+                  </div>
+                  <div class="rounded-lg border border-slate-800 bg-canvas p-2.5">
+                    <div class="font-mono text-[10px] uppercase text-slate-500">Outputs</div>
+                    <div id="sd-outputs" class="mt-1 font-mono text-[11px] text-emerald-300"></div>
+                  </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3 text-xs">
+                  <div class="rounded-lg border border-slate-800 bg-canvas p-2.5">
+                    <div class="font-mono text-[10px] uppercase text-slate-500">scripts/ &amp; references/</div>
+                    <div id="sd-assets" class="mt-1 font-mono text-[11px] text-cyan-300"></div>
+                  </div>
+                  <div class="rounded-lg border border-slate-800 bg-canvas p-2.5">
+                    <div class="font-mono text-[10px] uppercase text-slate-500">Isolation Mode</div>
+                    <div id="sd-isolation" class="mt-1 font-mono text-[11px] text-amber-300"></div>
+                  </div>
+                </div>
+                <div>
+                  <div class="font-mono text-[10px] uppercase text-slate-500">Strict agentskills.io Frontmatter (6 Standard Fields)</div>
+                  <pre id="sd-frontmatter" class="code-block mt-1.5 overflow-x-auto rounded-lg border border-slate-800 bg-canvas p-3 text-slate-300"></pre>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- VIEW 4: THE TRELLIS — CANONICAL SCHEMAS & ADAPTERS        -->
+        <!-- ========================================================= -->
+        <section id="view-trellis" class="view-section hidden space-y-6">
+          <div class="border-b border-slate-800 pb-5">
+            <div class="font-mono text-xs uppercase tracking-wider text-emerald-400">04 // Deterministic Contracts</div>
+            <h2 class="mt-1 text-2xl font-bold tracking-tight text-white">The Trellis: Canonical Schemas &amp; Adapters</h2>
+            <p class="mt-1 text-sm text-slate-400">Passive skills never talk to each other directly—they communicate exclusively through versioned, machine-validated artifacts.</p>
+          </div>
+
+          <!-- Schema Sub-tabs -->
+          <div class="flex flex-wrap gap-2">
+            <button type="button" data-schema="handoff" class="schema-tab rounded-lg border px-3 py-1.5 font-mono text-xs font-medium transition-colors">handoff.yaml</button>
+            <button type="button" data-schema="ticket" class="schema-tab rounded-lg border px-3 py-1.5 font-mono text-xs font-medium transition-colors">ticket.json + Adapters</button>
+            <button type="button" data-schema="verdict" class="schema-tab rounded-lg border px-3 py-1.5 font-mono text-xs font-medium transition-colors">verdict.json</button>
+            <button type="button" data-schema="evidence" class="schema-tab rounded-lg border px-3 py-1.5 font-mono text-xs font-medium transition-colors">Evidence Packet</button>
+            <button type="button" data-schema="guardrails" class="schema-tab rounded-lg border px-3 py-1.5 font-mono text-xs font-medium transition-colors">tach.toml &amp; Semgrep</button>
+            <button type="button" data-schema="postmortem" class="schema-tab rounded-lg border px-3 py-1.5 font-mono text-xs font-medium transition-colors">postmortem.yaml</button>
+          </div>
+
+          <!-- Schema Viewer -->
+          <div class="rounded-xl border border-slate-800 bg-panel overflow-hidden">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-panelAlt px-4 py-3">
+              <div>
+                <div id="schema-title" class="font-mono text-sm font-semibold text-emerald-300">handoff.yaml</div>
+                <div id="schema-subtitle" class="text-xs text-slate-400"></div>
+              </div>
+              <button id="copy-schema-btn" type="button" class="rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 font-mono text-xs text-slate-200 hover:bg-slate-700">Copy File</button>
+            </div>
+            <pre id="schema-code" class="code-block overflow-x-auto bg-canvas p-4 text-slate-300"></pre>
+          </div>
+
+          <!-- Ticket Adapter Mapping Table (shown only on ticket tab) -->
+          <div id="ticket-adapter-table" class="hidden rounded-xl border border-slate-800 bg-panel overflow-hidden">
+            <div class="border-b border-slate-800 bg-panelAlt px-4 py-3">
+              <h3 class="text-sm font-semibold text-white">Tracker-Agnostic Adapter Mapping (<code>bin/ticket-ingest</code>)</h3>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="border-b border-slate-800 bg-slate-900/60 font-mono text-[11px] uppercase text-slate-400">
+                  <tr>
+                    <th class="px-4 py-2.5">Canonical Field</th>
+                    <th class="px-4 py-2.5">Local Markdown</th>
+                    <th class="px-4 py-2.5">Beads (Dolt)</th>
+                    <th class="px-4 py-2.5">GitHub Issues</th>
+                    <th class="px-4 py-2.5">Linear</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/80 font-mono text-[11px] text-slate-300">
+                  <tr>
+                    <td class="px-4 py-2.5 text-emerald-300">id</td>
+                    <td class="px-4 py-2.5">Filename slug</td>
+                    <td class="px-4 py-2.5">Hash ID (bd-a1b2)</td>
+                    <td class="px-4 py-2.5">Issue #number</td>
+                    <td class="px-4 py-2.5">ENG-1234</td>
+                  </tr>
+                  <tr>
+                    <td class="px-4 py-2.5 text-emerald-300">execution_mode</td>
+                    <td class="px-4 py-2.5">YAML frontmatter</td>
+                    <td class="px-4 py-2.5">Typed label</td>
+                    <td class="px-4 py-2.5">Label: mode:afk / hitl</td>
+                    <td class="px-4 py-2.5">Label: AFK / HITL</td>
+                  </tr>
+                  <tr>
+                    <td class="px-4 py-2.5 text-emerald-300">dependencies</td>
+                    <td class="px-4 py-2.5">blocks: [id]</td>
+                    <td class="px-4 py-2.5">Native DAG edges</td>
+                    <td class="px-4 py-2.5">Sub-issues / body ref</td>
+                    <td class="px-4 py-2.5">Blocking relation</td>
+                  </tr>
+                  <tr>
+                    <td class="px-4 py-2.5 text-emerald-300">verification_commands</td>
+                    <td class="px-4 py-2.5">Fenced YAML block</td>
+                    <td class="px-4 py-2.5">Structured JSON col</td>
+                    <td class="px-4 py-2.5">Hidden JSON comment</td>
+                    <td class="px-4 py-2.5">Attachment / JSON block</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- VIEW 5: CROSS-RUNTIME PORTABILITY MATRIX                  -->
+        <!-- ========================================================= -->
+        <section id="view-portability" class="view-section hidden space-y-6">
+          <div class="border-b border-slate-800 pb-5">
+            <div class="font-mono text-xs uppercase tracking-wider text-emerald-400">05 // Runtime Interoperability</div>
+            <h2 class="mt-1 text-2xl font-bold tracking-tight text-white">Cross-Runtime Portability Matrix</h2>
+            <p class="mt-1 text-sm text-slate-400">Write skills once in <code class="text-emerald-300">software-factory/skills/</code>; execute across Hermes, Claude Code, Codex CLI, Cursor, and Gemini CLI.</p>
+          </div>
+
+          <!-- Comparison Matrix Table -->
+          <div class="rounded-xl border border-slate-800 bg-panel overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full min-w-[780px] text-left text-xs">
+                <thead class="border-b border-slate-800 bg-panelAlt font-mono text-[11px] uppercase text-slate-300">
+                  <tr>
+                    <th class="w-40 px-4 py-3 text-slate-400">Dimension</th>
+                    <th class="px-4 py-3 text-emerald-300">Hermes Agent</th>
+                    <th class="px-4 py-3 text-cyan-300">Claude Code</th>
+                    <th class="px-4 py-3 text-purple-300">OpenAI Codex CLI</th>
+                    <th class="px-4 py-3 text-amber-300">Cursor</th>
+                    <th class="px-4 py-3 text-teal-300">Gemini CLI / agy</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800 text-slate-300">
+                  <tr>
+                    <td class="px-4 py-3 font-semibold text-white">Project Discovery Paths</td>
+                    <td class="px-4 py-3 font-mono text-[11px]">skills.external_dirs + ~/.hermes/skills/</td>
+                    <td class="px-4 py-3 font-mono text-[11px]">.claude/skills/ (symlink from .agents/skills/)</td>
+                    <td class="px-4 py-3 font-mono text-[11px]">.agents/skills/ (canonical)</td>
+                    <td class="px-4 py-3 font-mono text-[11px]">.cursor/skills/ + .agents/skills/ <span class="text-amber-400">(dup risk)</span></td>
+                    <td class="px-4 py-3 font-mono text-[11px]">.agents/skills/ + .gemini/skills/</td>
+                  </tr>
+                  <tr>
+                    <td class="px-4 py-3 font-semibold text-white">Explicit-Only Lock</td>
+                    <td class="px-4 py-3 font-mono text-[11px]">-s &lt;skill&gt; preload + explicit profile</td>
+                    <td class="px-4 py-3 font-mono text-[11px]">disable-model-invocation: true</td>
+                    <td class="px-4 py-3 font-mono text-[11px]">agents/openai.yaml policy</td>
+                    <td class="px-4 py-3 font-mono text-[11px]">disable-model-invocation: true</td>
+                    <td class="px-4 py-3 font-mono text-[11px]">Explicit slash / preload flag</td>
+                  </tr>
+                  <tr>
+                    <td class="px-4 py-3 font-semibold text-white">Fresh-Context Headless Isolation</td>
+                    <td class="px-4 py-3 font-mono text-[11px]">delegate_task + worktree_isolation: true</td>
+                    <td class="px-4 py-3 font-mono text-[11px]">claude --bare -p --no-session-persistence</td>
+                    <td class="px-4 py-3 font-mono text-[11px]">codex exec --sandbox read-only --ephemeral --output-schema</td>
+                    <td class="px-4 py-3 font-mono text-[11px]">cursor-agent -p (wrap stdout parser)</td>
+                    <td class="px-4 py-3 font-mono text-[11px]">gemini -p --sandbox</td>
+                  </tr>
+                  <tr class="bg-rose-950/10">
+                    <td class="px-4 py-3 font-semibold text-rose-300">Critical Portability Traps</td>
+                    <td class="px-4 py-3 text-[11px]"><strong class="text-rose-300">Not write-protected</strong> by default—enforce OS read-only perms + isolate Curator.</td>
+                    <td class="px-4 py-3 text-[11px]"><code class="text-rose-300">--bare</code> bypasses OAuth keychain; <code class="text-rose-300">disable-model-invocation</code> can deadlock nested skills.</td>
+                    <td class="px-4 py-3 text-[11px]">Requires explicit <code class="text-rose-300">--output-schema</code> to guarantee JSON verdict adherence.</td>
+                    <td class="px-4 py-3 text-[11px]"><code class="text-rose-300">cursor-agent</code> exits 0 even on error; duplicate discovery if both dirs exist.</td>
+                    <td class="px-4 py-3 text-[11px]">VS Code / IDE extensions fail silently on folder/frontmatter <code class="text-rose-300">name</code> mismatch.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Supply Chain & CI Validation Gate -->
+          <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <div class="rounded-xl border border-slate-800 bg-panel p-5 space-y-3">
+              <div class="flex items-center justify-between">
+                <h3 class="text-sm font-semibold text-white">CI Validation Gate (<code>software-factory/</code>)</h3>
+                <button id="copy-ci-btn" type="button" class="rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 font-mono text-[11px] text-slate-300 hover:bg-slate-700">Copy CI Cmd</button>
+              </div>
+              <ul class="space-y-2 text-xs text-slate-300">
+                <li class="flex items-start gap-2"><span class="font-mono text-emerald-400">✓</span><span><code class="text-slate-100">skills-ref validate ./skills/*</code> — Enforces strict 6-field <code>agentskills.io</code> schema.</span></li>
+                <li class="flex items-start gap-2"><span class="font-mono text-emerald-400">✓</span><span><code class="text-slate-100">skillcheck --strict-vscode</code> — Catches silent folder/name mismatches and token bloat (&gt;500 lines).</span></li>
+                <li class="flex items-start gap-2"><span class="font-mono text-emerald-400">✓</span><span><code class="text-slate-100">agnix lint</code> — Detects hardcoded agent names, sequencing leaks, and broken relative links.</span></li>
+                <li class="flex items-start gap-2"><span class="font-mono text-emerald-400">✓</span><span><code class="text-slate-100">skill-reach</code> — Tests trigger precision against negative prompts to prevent false-positive activation.</span></li>
+                <li class="flex items-start gap-2"><span class="font-mono text-emerald-400">✓</span><span><code class="text-slate-100">skillevaluator tier1</code> — Runs deterministic smoke evals before merging any skill PR.</span></li>
+              </ul>
+            </div>
+
+            <div class="rounded-xl border border-rose-500/30 bg-rose-950/10 p-5 space-y-3">
+              <div class="font-mono text-xs font-semibold uppercase tracking-wider text-rose-400">Supply-Chain &amp; Immutability Guardrails</div>
+              <ul class="space-y-2 text-xs text-slate-300">
+                <li><strong class="text-white">Pin by 40-char Commit SHA:</strong> Garden repos pin their factory dependency to an exact git commit SHA, never floating <code class="text-rose-300">@main</code>.</li>
+                <li><strong class="text-white">OS Read-Only Mounts:</strong> Mount <code class="text-emerald-300">software-factory/skills/</code> read-only (<code class="text-slate-200">chmod -R a-w</code> or container <code class="text-slate-200">:ro</code>) so autonomous Curators cannot mutate canonical prompts.</li>
+                <li><strong class="text-white">Builder-Reasoning Strip:</strong> Adversarial reviewers (<code class="text-amber-300">review-skeptic</code>, <code class="text-amber-300">review-north-star</code>) must run in ephemeral headless processes with zero access to builder chat logs.</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- VIEW 6: GARDENING PYRAMID & 4-WAVE ROLLOUT                -->
+        <!-- ========================================================= -->
+        <section id="view-gardening" class="view-section hidden space-y-6">
+          <div class="border-b border-slate-800 pb-5">
+            <div class="font-mono text-xs uppercase tracking-wider text-emerald-400">06 // Continuous Evolution</div>
+            <h2 class="mt-1 text-2xl font-bold tracking-tight text-white">Gardening Pyramid &amp; 4-Wave Rollout</h2>
+          </div>
+
+          <!-- Interactive Inverted Pyramid + Failure Router -->
+          <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <!-- Inverted Pyramid -->
+            <div class="lg:col-span-6 rounded-xl border border-slate-800 bg-panel p-5 space-y-4">
+              <div class="flex items-center justify-between">
+                <h3 class="text-sm font-semibold text-white">Inverted Pyramid of Guardrail Investment</h3>
+                <span class="font-mono text-[10px] text-slate-400">Lauren Tan Model</span>
+              </div>
+              <div class="flex flex-col items-center space-y-2 pt-1">
+                <button type="button" data-pyr="1" class="pyr-btn w-full rounded-lg border border-emerald-500/60 bg-emerald-950/30 px-4 py-3 text-left transition-all">
+                  <div class="flex items-center justify-between font-mono text-xs font-bold text-emerald-300">
+                    <span>LAYER 1 (WIDEST) — CODE &amp; API DESIGN</span>
+                    <span>HIGHEST ROI</span>
+                  </div>
+                  <div class="mt-1 text-xs text-slate-300">Eliminate nuance-heavy APIs (ban <code>useEffect</code> in product code); enforce boundaries via directory structure.</div>
+                </button>
+                <button type="button" data-pyr="2" class="pyr-btn w-[88%] rounded-lg border border-cyan-500/50 bg-cyan-950/20 px-4 py-3 text-left transition-all">
+                  <div class="font-mono text-xs font-bold text-cyan-300">LAYER 2 — STATIC ANALYSIS &amp; FAIL-CLOSED HOOKS</div>
+                  <div class="mt-1 text-xs text-slate-300"><code>tach.toml</code>, <code>dependency-cruiser</code>, custom Semgrep rules with ADR-citing remediation messages, fail-closed <code>PreToolUse</code> hooks.</div>
+                </button>
+                <button type="button" data-pyr="3" class="pyr-btn w-[74%] rounded-lg border border-purple-500/50 bg-purple-950/20 px-4 py-3 text-left transition-all">
+                  <div class="font-mono text-xs font-bold text-purple-300">LAYER 3 — OUT-OF-BAND RUNTIME &amp; FORMAL</div>
+                  <div class="mt-1 text-xs text-slate-300"><code>verify-gate</code>, <code>feature-map.md</code>, CDP/Playwright traces, LogQL/PromQL SLOs, Mermaid statecharts / TLA+.</div>
+                </button>
+                <button type="button" data-pyr="4" class="pyr-btn w-[58%] rounded-lg border border-amber-500/50 bg-amber-950/20 px-4 py-3 text-left transition-all">
+                  <div class="font-mono text-xs font-bold text-amber-300">LAYER 4 (THINNEST) — MINIMAL PROSE</div>
+                  <div class="mt-1 text-xs text-slate-300">&lt;100-line <code>AGENTS.md</code> TOC, lean <code>SKILL.md</code> (&lt;500 lines), ban ~99% of inline code comments.</div>
+                </button>
+              </div>
+            </div>
+
+            <!-- Failure-to-Guardrail Router -->
+            <div class="lg:col-span-6 rounded-xl border border-slate-800 bg-panel p-5 space-y-4">
+              <div>
+                <h3 class="text-sm font-semibold text-white">Failure-to-Guardrail Router</h3>
+                <p class="mt-0.5 text-xs text-slate-400">Select a recurring failure root cause to route the permanent fix:</p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" data-fail="hallucinated_api" class="fail-btn rounded-md border px-2.5 py-1.5 font-mono text-[11px] transition-colors">Hallucinated API</button>
+                <button type="button" data-fail="ignored_boundary" class="fail-btn rounded-md border px-2.5 py-1.5 font-mono text-[11px] transition-colors">Ignored Boundary</button>
+                <button type="button" data-fail="goal_drift" class="fail-btn rounded-md border px-2.5 py-1.5 font-mono text-[11px] transition-colors">Plan / Goal Drift</button>
+                <button type="button" data-fail="lost_handoff" class="fail-btn rounded-md border px-2.5 py-1.5 font-mono text-[11px] transition-colors">Lost Subagent Handoff</button>
+                <button type="button" data-fail="weak_test" class="fail-btn rounded-md border px-2.5 py-1.5 font-mono text-[11px] transition-colors">Weakened / Flaky Test</button>
+                <button type="button" data-fail="missing_contract" class="fail-btn rounded-md border px-2.5 py-1.5 font-mono text-[11px] transition-colors">Missing Local Contract</button>
+              </div>
+              <div id="fail-output" class="rounded-lg border border-slate-800 bg-canvas p-4 space-y-2.5 text-xs"></div>
+            </div>
+          </div>
+
+          <!-- 4-Wave Rollout Tracker (localStorage persisted) -->
+          <div class="rounded-xl border border-slate-800 bg-panel p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+              <div>
+                <h3 class="text-sm font-semibold text-white">4-Wave Rollout Tracker</h3>
+                <p class="text-xs text-slate-400">Progress is persisted automatically to <code>localStorage</code>.</p>
+              </div>
+              <div class="flex items-center gap-3">
+                <span id="rollout-pct" class="font-mono text-xs font-bold text-emerald-400">0% Complete</span>
+                <button id="reset-rollout-btn" type="button" class="rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 font-mono text-[11px] text-slate-300 hover:bg-slate-700">Reset</button>
+              </div>
+            </div>
+            <div id="rollout-grid" class="grid grid-cols-1 gap-4 md:grid-cols-2"></div>
+          </div>
+        </section>
+
+      </div>
+    </main>
+  </div>
+
+  <script>
+    // =========================================================================
+    // DATA DEFINITIONS (Concrete 2026 Research & Schemas)
+    // =========================================================================
+
+    const ARCH_NODES = {
+      factory: {
+        kicker: 'INSPECTOR // REPO 1 (CANONICAL)',
+        title: 'software-factory/',
+        boundary: 'Canonical, version-controlled factory repository. Mounted read-only (OS permissions or container :ro) at runtime so autonomous agents and Curators cannot silently mutate core workflows. Garden repos pin by 40-char commit SHA.',
+        tree: `software-factory/
+├── skills/                  # 10 passive agentskills.io dirs
+│   ├── grill-and-size/      # SKILL.md + scripts/ + references/
+│   ├── draft-spec/
+│   ├── slice-tickets/
+│   ├── implement-slice/
+│   ├── verify-runtime/
+│   ├── review-skeptic/
+│   ├── review-principles/
+│   ├── review-north-star/
+│   ├── run-postmortem/
+│   └── weed-to-rule/
+├── workflows/               # Thin declarative Tier 1/2/3 recipes
+│   ├── tier-1-direct.recipe.yaml
+│   ├── tier-2-standard.recipe.yaml
+│   ├── tier-3-heavy.recipe.yaml
+│   └── model-routing.yaml
+├── bin/                     # Deterministic out-of-band CLIs
+│   ├── ticket-ingest
+│   ├── verify-gate
+│   └── trellis-run
+├── schemas/                 # JSON/YAML contracts (handoff, ticket, verdict)
+└── templates/               # constraints.md, feature-map.md, postmortem.yaml`,
+        invariants: [
+          'Skills are strictly passive: zero sequencing logic and zero hardcoded agent runtime names.',
+          'Every PR runs CI validation: skills-ref validate, skillcheck --strict-vscode, agnix, skill-reach, skillevaluator.',
+          'All external dependencies and GitHub Actions pinned to exact 40-char commit SHAs.'
+        ]
+      },
+      garden: {
+        kicker: 'INSPECTOR // REPO 2 (PRODUCT CODEBASE)',
+        title: 'garden-repo/',
+        boundary: 'Target product repository tended by the factory. Owns its own deterministic guardrails, local domain contracts, and runtime verification drivers. Isolated git worktrees are used per atomic ticket.',
+        tree: `garden-repo/
+├── AGENTS.md                # <100-line TOC pointer (no prose bloat)
+├── constraints.md           # Repo quality bar & banned anti-patterns
+├── feature-map.md           # Shared UI/API vocabulary for verify-runtime
+├── tach.toml                # Layered module boundary enforcement
+├── .semgrep/
+│   └── agent-guardrails.yaml # Custom lints with ADR-citing fix messages
+├── .trellis/                # Machine-readable workflow state
+│   ├── handoffs/
+│   ├── tickets/
+│   ├── verdicts/
+│   └── postmortems/
+└── src/                     # Product code (minimal inline comments)`,
+        invariants: [
+          'AGENTS.md strictly capped under 100 lines to avoid the ETH Zurich -2% to -3% pass-rate penalty.',
+          'Every recurring review comment graduates into a Semgrep rule, tach.toml boundary, or API redesign.',
+          'verify-gate executes out-of-band and writes tamper-evident receipts before human review.'
+        ]
+      },
+      staging: {
+        kicker: 'INSPECTOR // RUNTIME STAGING',
+        title: '~/.hermes/skills/ (Curator)',
+        boundary: 'Local writable staging area where autonomous learners (e.g., Hermes Curator) capture session-level discoveries. Strictly decoupled from canonical factory skills.',
+        tree: `~/.hermes/
+├── skills/                  # Local experimental skills & learnings
+│   └── draft-fix-pattern/
+└── memory/                  # Session traces & candidate postmortems
+        │
+        ▼ (Human PR + CI Gate)
+software-factory/skills/     # Canonical promotion only after evals pass`,
+        invariants: [
+          'Curator never has write permissions to software-factory/skills/.',
+          'Promotions require a human-reviewed PR and passing skillevaluator tier1 + skill-reach checks.',
+          'Stale local learnings are pruned on major model upgrades.'
+        ]
+      },
+      'layer-skills': {
+        kicker: '3-LAYER STACK // LAYER 1',
+        title: 'Passive Skills (agentskills.io)',
+        boundary: 'Encodes coherent domain expertise ("how" to perform one atomic task). Loaded via progressive disclosure: frontmatter at startup (~100 tokens), body on trigger (<500 lines), references/ on demand.',
+        tree: `<skill-name>/
+├── SKILL.md       # 6 standard YAML fields + lean procedure
+├── scripts/       # Self-contained deterministic validators
+├── references/    # Personas, rubrics, anti-rationalization tables
+└── assets/        # Templates & JSON schemas`,
+        invariants: [
+          'No skill dictates what runs before or after it.',
+          'Validated against agentskills.io spec in CI.'
+        ]
+      },
+      'layer-tools': {
+        kicker: '3-LAYER STACK // LAYER 2',
+        title: 'Deterministic CLIs & MCP',
+        boundary: 'Handles all external state, tracker ingestion, static analysis, and out-of-band runtime verification. Swappable without modifying any SKILL.md.',
+        tree: `bin/
+├── ticket-ingest   # Local MD / Beads (Dolt) / GitHub / Linear
+├── verify-gate     # Typecheck + tach + Semgrep + runtime receipt
+└── trellis-run     # Enforces fresh-context headless dispatch`,
+        invariants: [
+          'Returns structured JSON exit codes and root-cause remediation messages.',
+          'INCONCLUSIVE never equals PASS.'
+        ]
+      },
+      'layer-orch': {
+        kicker: '3-LAYER STACK // LAYER 3',
+        title: 'Swappable Agent Orchestrators',
+        boundary: 'Thin runtime-specific wrappers (Hermes, Claude Code, Codex CLI, Cursor, Gemini CLI) that read declarative Tier 1/2/3 recipes and dispatch skills in isolated contexts.',
+        tree: `workflows/
+├── tier-1-direct.recipe.yaml
+├── tier-2-standard.recipe.yaml
+├── tier-3-heavy.recipe.yaml
+└── model-routing.yaml  # Distinct model families for build vs review`,
+        invariants: [
+          'Swapping Hermes for Claude Code or Codex requires zero changes to skills or schemas.',
+          'Adversarial reviewers always run in fresh, builder-reasoning-stripped contexts.'
+        ]
+      }
+    };
+
+    const TIERS = {
+      1: {
+        filename: '.trellis/recipes/tier-1-direct.recipe.yaml',
+        profile: [
+          { label: 'Door Type', val: 'Two-Way Door', color: 'text-emerald-300' },
+          { label: 'Blast Radius', val: 'Localized (1–3 files)', color: 'text-slate-200' },
+          { label: 'Uncertainty', val: 'Low', color: 'text-emerald-300' },
+          { label: 'HITL Gates', val: '1 (Final Merge)', color: 'text-amber-300' }
+        ],
+        pipeline: [
+          { name: 'grill-and-size', type: 'skill' },
+          { name: 'implement-slice', type: 'skill' },
+          { name: 'verify-gate', type: 'gate' },
+          { name: 'review-principles', type: 'skill' },
+          { name: 'Evidence Packet', type: 'writer' }
+        ],
+        routing: [
+          '<strong>Builder:</strong> Frontier model with <code>final-gate</code> verification only (avoids the ~7× inner-loop cost tax).',
+          '<strong>Reviewer:</strong> Fast model running <code>review-principles</code> in fresh context.',
+          '<strong>Spec/Tickets:</strong> Skipped—zero unnecessary ceremony.'
+        ],
+        gates: [
+          '<strong>Active Council:</strong> <code>review-principles</code> only.',
+          '<strong>Certance Gates:</strong> <span class="text-emerald-300">G1 Provenance (non-waivable)</span>, <span class="text-cyan-300">G2 Test Integrity</span>.',
+          '<strong>Expiration:</strong> Verdict auto-invalidates on any new commit (<code>expires_on_commit_change: true</code>).'
+        ],
+        yaml: `schema_version: "2026.1"
+tier: 1
+name: tier-1-direct
+door_type: two-way
+stop_before_implementation: false
+routing:
+  builder_model: frontier-default
+  verification_cadence: final-gate
+  reviewer_model: fast-distinct-family
+steps:
+  - skill: grill-and-size
+    mode: fast-check
+  - skill: implement-slice
+    worktree: true
+  - gate: bin/verify-gate
+    out_of_band: true
+    required_gates: [G1_PROVENANCE, G2_TEST_INTEGRITY]
+  - skill: review-principles
+    isolation: fresh-headless
+  - writer: evidence-packet
+    output: .trellis/verdicts/latest-packet.md`
+      },
+      2: {
+        filename: '.trellis/recipes/tier-2-standard.recipe.yaml',
+        profile: [
+          { label: 'Door Type', val: 'Reversible Feature', color: 'text-cyan-300' },
+          { label: 'Blast Radius', val: '1–2 Services / Modules', color: 'text-slate-200' },
+          { label: 'Uncertainty', val: 'Moderate', color: 'text-amber-300' },
+          { label: 'HITL Gates', val: '2 (Spec + Merge)', color: 'text-amber-300' }
+        ],
+        pipeline: [
+          { name: 'grill-and-size', type: 'skill' },
+          { name: 'HITL Spec Sign-off', type: 'hitl' },
+          { name: 'draft-spec', type: 'skill' },
+          { name: 'slice-tickets', type: 'skill' },
+          { name: 'implement-slice', type: 'skill' },
+          { name: 'verify-runtime', type: 'gate' },
+          { name: 'Principles + North Star', type: 'skill' },
+          { name: 'Evidence Packet', type: 'writer' }
+        ],
+        routing: [
+          '<strong>Planner:</strong> Frontier reasoning model for <code>grill-and-size</code> &amp; <code>draft-spec</code>.',
+          '<strong>Builder:</strong> Cost-optimized model with <code>inner-loop</code> harnessing (3/10 → 10/10 at $0.273).',
+          '<strong>Reviewer:</strong> Distinct model family in fresh headless contexts.'
+        ],
+        gates: [
+          '<strong>Active Council:</strong> <code>review-principles</code> + <code>review-north-star</code> (parallel fresh contexts).',
+          '<strong>Certance Gates:</strong> G1 Provenance, G2 Test Integrity, G3 Behavioral Evidence, G4 Contract Check.',
+          '<strong>Rule:</strong> <code>INCONCLUSIVE != PASS</code>.'
+        ],
+        yaml: `schema_version: "2026.1"
+tier: 2
+name: tier-2-standard
+door_type: reversible
+stop_before_implementation: true
+routing:
+  planner_model: frontier-reasoning
+  builder_model: cost-optimized-coder
+  verification_cadence: inner-loop
+  reviewer_model: frontier-distinct-family
+steps:
+  - skill: grill-and-size
+    emit: .trellis/handoffs/handoff.yaml
+  - hitl_gate: approve-handoff-and-spec
+  - skill: draft-spec
+    emit_hash: spec_hash
+  - skill: slice-tickets
+    adapter: bin/ticket-ingest
+  - loop: atomic-tickets
+    steps:
+      - skill: implement-slice
+        worktree: true
+      - gate: bin/verify-gate
+        runtime_driver: feature-map.md
+        required_gates: [G1_PROVENANCE, G2_TEST_INTEGRITY, G3_BEHAVIORAL, G4_CONTRACT]
+  - parallel_review:
+      isolation: fresh-headless-strip-reasoning
+      skills: [review-principles, review-north-star]
+  - writer: evidence-packet`
+      },
+      3: {
+        filename: '.trellis/recipes/tier-3-heavy.recipe.yaml',
+        profile: [
+          { label: 'Door Type', val: 'One-Way Door', color: 'text-rose-400' },
+          { label: 'Blast Radius', val: 'Security / Tenancy / Core', color: 'text-rose-300' },
+          { label: 'Uncertainty', val: 'High', color: 'text-rose-400' },
+          { label: 'HITL Gates', val: '3 (Grill + ADR + Merge)', color: 'text-amber-300' }
+        ],
+        pipeline: [
+          { name: 'grill-and-size', type: 'skill' },
+          { name: 'HITL Stop', type: 'hitl' },
+          { name: 'draft-spec + ADR', type: 'skill' },
+          { name: 'slice-tickets (DAG)', type: 'skill' },
+          { name: 'implement-slice', type: 'skill' },
+          { name: 'verify-runtime + Formal', type: 'gate' },
+          { name: 'Full 3-Persona Council', type: 'skill' },
+          { name: 'Evidence Packet', type: 'writer' }
+        ],
+        routing: [
+          '<strong>Planner &amp; Builder:</strong> Frontier reasoning model + <code>final-gate</code> + explicit ADR Decision Ledger (<code>DEC-xxx</code>).',
+          '<strong>Adversarial Council:</strong> Distinct frontier model family; zero shared builder reasoning.',
+          '<strong>Verification:</strong> Out-of-band <code>verify-gate</code> + CDP/Playwright + Mermaid statecharts / TLA+.'
+        ],
+        gates: [
+          '<strong>Active Council:</strong> All 3 personas in parallel fresh contexts: <code>review-skeptic</code> (Doubt-Driven), <code>review-principles</code>, <code>review-north-star</code>.',
+          '<strong>Certance Gates:</strong> All 5 active — G1 Provenance [non-waivable], G2 Test Integrity, G3 Behavioral Evidence, G4 Contract Check, G5 Blast-Radius Match.'
+        ],
+        yaml: `schema_version: "2026.1"
+tier: 3
+name: tier-3-heavy
+door_type: one-way
+stop_before_implementation: true
+routing:
+  planner_model: frontier-reasoning
+  builder_model: frontier-default
+  verification_cadence: final-gate
+  reviewer_model: frontier-distinct-family
+steps:
+  - skill: grill-and-size
+    require_decision_ledger: true
+    emit: .trellis/handoffs/handoff.yaml
+  - hitl_gate: approve-decision-ledger
+  - skill: draft-spec
+    require_adr: true
+    emit_hash: spec_hash
+  - hitl_gate: approve-adr-and-blast-radius
+  - skill: slice-tickets
+    adapter: bin/ticket-ingest
+    enforce_dag_edges: true
+  - loop: atomic-tickets
+    steps:
+      - skill: implement-slice
+        worktree: true
+      - gate: bin/verify-gate
+        runtime_driver: feature-map.md
+        formal_check: statechart-or-tla
+        required_gates: [G1_PROVENANCE, G2_TEST_INTEGRITY, G3_BEHAVIORAL, G4_CONTRACT, G5_BLAST_RADIUS]
+  - parallel_review:
+      isolation: fresh-headless-strip-reasoning
+      skills: [review-skeptic, review-principles, review-north-star]
+  - writer: evidence-packet`
+      }
+    };
+
+    const SKILLS = [
+      {
+        name: 'grill-and-size',
+        category: 'Intake',
+        summary: 'Interrogates intent, builds DEC-xxx Decision Ledger, assigns Tier 1/2/3, enforces stop_before_implementation: true.',
+        inputs: 'User prompt + repo AGENTS.md + constraints.md',
+        outputs: '.trellis/handoffs/handoff.yaml + DEC-xxx ledger',
+        assets: 'references/tier-rubric.md, assets/handoff-schema.json',
+        isolation: 'Interactive (Shared)',
+        frontmatter: `---
+name: grill-and-size
+description: Interrogate task intent, surface irreversibility, build DEC-xxx ledger, and route to Tier 1/2/3.
+license: MIT
+compatibility: agentskills.io/v1
+metadata:
+  category: intake
+allowed-tools: Read Glob Grep
+---`
+      },
+      {
+        name: 'draft-spec',
+        category: 'Intake',
+        summary: 'Produces spec.md + content-addressed spec_hash + optional ADR for Tier 2/3 work.',
+        inputs: 'handoff.yaml + target codebase',
+        outputs: 'specs/<slug>.spec.md + spec_hash + ADR',
+        assets: 'assets/spec-template.md, scripts/validate-spec.py',
+        isolation: 'Fresh Context',
+        frontmatter: `---
+name: draft-spec
+description: Transform a signed-off handoff into a concrete spec.md with content-addressed spec_hash and ADR.
+license: MIT
+compatibility: agentskills.io/v1
+metadata:
+  category: intake
+allowed-tools: Read Write Glob Grep Bash(python3 scripts/validate-spec.py)
+---`
+      },
+      {
+        name: 'slice-tickets',
+        category: 'Intake',
+        summary: 'Decomposes spec into vertical-slice tracer bullets with AFK/HITL mode, typed DAG edges, and verification_commands.',
+        inputs: 'spec.md + spec_hash',
+        outputs: 'Normalized ticket.json files via bin/ticket-ingest',
+        assets: 'assets/ticket-schema.json, scripts/ticket-ingest',
+        isolation: 'Fresh Context',
+        frontmatter: `---
+name: slice-tickets
+description: Decompose spec.md into atomic vertical-slice tickets with blocks/parent-child edges and verification commands.
+license: MIT
+compatibility: agentskills.io/v1
+metadata:
+  category: intake
+allowed-tools: Read Write Bash(bin/ticket-ingest)
+---`
+      },
+      {
+        name: 'implement-slice',
+        category: 'Execution',
+        summary: 'Red-green-refactor TDD on 1 atomic ticket in an isolated git worktree; includes anti-rationalization table.',
+        inputs: '1 ticket.json + constraints.md + write_allowlist',
+        outputs: 'Isolated worktree commit + unit test output',
+        assets: 'references/anti-rationalization.md',
+        isolation: 'Isolated Git Worktree',
+        frontmatter: `---
+name: implement-slice
+description: Execute one atomic vertical-slice ticket using TDD inside an isolated worktree without rationalizing failures.
+license: MIT
+compatibility: agentskills.io/v1
+metadata:
+  category: execution
+allowed-tools: Read Write Edit Bash
+---`
+      },
+      {
+        name: 'verify-runtime',
+        category: 'Execution',
+        summary: 'Drives live system via feature-map.md, CDP/Playwright, LogQL/PromQL, and out-of-band verify-gate.',
+        inputs: 'Worktree branch + feature-map.md',
+        outputs: 'Out-of-band verify-gate receipt + runtime artifacts',
+        assets: 'scripts/verify-gate, references/runtime-drivers.md',
+        isolation: 'Out-of-Band Process',
+        frontmatter: `---
+name: verify-runtime
+description: Prove behavior against the live system via feature-map.md, Playwright/CDP, and out-of-band verify-gate.
+license: MIT
+compatibility: agentskills.io/v1
+metadata:
+  category: execution
+allowed-tools: Read Bash(bin/verify-gate)
+---`
+      },
+      {
+        name: 'review-skeptic',
+        category: 'Review Council',
+        summary: 'Skeptical Senior persona — "Why is this being done?" + Doubt-Driven Development (CLAIM->EXTRACT->DOUBT->RECONCILE->STOP) + Chesterton\'s Fence.',
+        inputs: 'Git diff + spec.md + ADR (NO builder chat)',
+        outputs: 'verdict.json (PASS / CHALLENGE / BLOCK)',
+        assets: 'references/doubt-protocol.md',
+        isolation: 'Fresh Headless (Stripped)',
+        frontmatter: `---
+name: review-skeptic
+description: Adversarial Senior Engineer review applying Doubt-Driven Development and Chesterton's Fence in fresh context.
+license: MIT
+compatibility: agentskills.io/v1
+metadata:
+  category: review-council
+allowed-tools: Read Grep Glob
+---`
+      },
+      {
+        name: 'review-principles',
+        category: 'Review Council',
+        summary: 'Principles & Craft persona — audits constraints.md, API ergonomics, and flags recurring weeds for graduation into lint rules.',
+        inputs: 'Git diff + constraints.md',
+        outputs: 'verdict.json + candidate lint rules',
+        assets: 'references/principles-bar.md',
+        isolation: 'Fresh Headless (Stripped)',
+        frontmatter: `---
+name: review-principles
+description: Audit diff against constraints.md and API craft standards; flag recurring weeds for deterministic lint graduation.
+license: MIT
+compatibility: agentskills.io/v1
+metadata:
+  category: review-council
+allowed-tools: Read Grep Glob
+---`
+      },
+      {
+        name: 'review-north-star',
+        category: 'Review Council',
+        summary: 'Goal Alignment persona — reads ONLY top-level project goal/spec + diff + verification artifacts to catch drift/yak-shaving.',
+        inputs: 'Top-level spec goal + diff + verify receipt',
+        outputs: 'verdict.json (ALIGNED / DRIFT / BLOCK)',
+        assets: 'assets/alignment-checklist.md',
+        isolation: 'Fresh Headless (Stripped)',
+        frontmatter: `---
+name: review-north-star
+description: Verify implementation aligns strictly with top-level project goal without reading intermediate builder chat.
+license: MIT
+compatibility: agentskills.io/v1
+metadata:
+  category: review-council
+allowed-tools: Read
+---`
+      },
+      {
+        name: 'run-postmortem',
+        category: 'Gardening',
+        summary: 'Pinpoint-Aggregate-Inject-Prove forensics; maps failures to root-cause class and routes up the Inverted Pyramid.',
+        inputs: 'Incident / revert / review bounce log',
+        outputs: '.trellis/postmortems/<id>.yaml',
+        assets: 'assets/postmortem-template.yaml',
+        isolation: 'Fresh Context',
+        frontmatter: `---
+name: run-postmortem
+description: Perform Pinpoint-Aggregate-Inject-Prove forensics and route failures to permanent deterministic guardrails.
+license: MIT
+compatibility: agentskills.io/v1
+metadata:
+  category: gardening
+allowed-tools: Read Write Grep
+---`
+      },
+      {
+        name: 'weed-to-rule',
+        category: 'Gardening',
+        summary: 'Graduates recurring review findings into custom Semgrep/lint rules with root-cause remediation messages, tach.toml checks, or API redesigns.',
+        inputs: 'postmortem.yaml or repeated review finding',
+        outputs: 'Semgrep rule / tach.toml PR + cleanup diff',
+        assets: 'references/deterministic-patterns.md',
+        isolation: 'Isolated Git Worktree',
+        frontmatter: `---
+name: weed-to-rule
+description: Convert recurring agent mistakes into deterministic Semgrep rules, tach.toml boundaries, or safer APIs.
+license: MIT
+compatibility: agentskills.io/v1
+metadata:
+  category: gardening
+allowed-tools: Read Write Edit Bash
+---`
+      }
+    ];
+
+    const SCHEMAS = {
+      handoff: {
+        title: '.trellis/handoffs/handoff.yaml',
+        subtitle: 'Emitted by grill-and-size. Locks Effort Tier, blast-radius budget, and DEC-xxx Decision Ledger before any code is written.',
+        code: `schema_version: "2026.1"
+task_id: "tsk-2026-1126-auth-tenancy"
+effort_tier: 3
+door_type: one-way
+stop_before_implementation: true
+spec_hash: "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+blast_radius_budget:
+  max_files_modified: 12
+  allowed_modules: ["src/auth/**", "src/tenancy/**"]
+  forbidden_paths: ["src/billing/**", "infra/prod/**"]
+decision_ledger:
+  - id: DEC-001
+    decision: "Enforce tenant_id via DB row-level security, not middleware."
+    rationale: "Eliminates application-layer bypass risk (Layer 1 guardrail)."
+    reversible: false
+  - id: DEC-002
+    decision: "Reject cross-tenant tokens with 403 + structured audit event."
+    rationale: "Satisfies G3 Behavioral Evidence & PromQL alert contract."
+    reversible: true`
+      },
+      ticket: {
+        title: '.trellis/tickets/bd-7f3a.ticket.json',
+        subtitle: 'Tool-agnostic vertical-slice tracer bullet. Maps cleanly to Local Markdown, Beads (Dolt), GitHub Issues, or Linear.',
+        code: `{
+  "schema_version": "2026.1",
+  "id": "bd-7f3a",
+  "title": "Enforce tenant_id RLS policy on sessions table",
+  "parent_spec_hash": "sha256:9f86d081884c7d659a2feaa0c55ad015",
+  "execution_mode": "AFK",
+  "effort_tier": 3,
+  "dependencies": [
+    { "type": "parent-child", "target": "bd-7f00" },
+    { "type": "blocks", "target": "bd-7f4c" },
+    { "type": "discovered-from", "target": "bd-7e91" }
+  ],
+  "write_allowlist": [
+    "src/tenancy/rls.sql",
+    "src/auth/session_repo.ts",
+    "tests/tenancy/rls.spec.ts"
+  ],
+  "verification_commands": [
+    "bin/verify-gate --ticket bd-7f3a --driver postgres-rls"
+  ],
+  "external_refs": {
+    "github_issue": "org/garden-repo#412",
+    "linear_id": "ENG-1842"
+  }
+}`
+      },
+      verdict: {
+        title: '.trellis/verdicts/bd-7f3a.verdict.json',
+        subtitle: 'Structured output from fresh-context review personas and Certance G1–G5 gates. INCONCLUSIVE != PASS.',
+        code: `{
+  "schema_version": "2026.1",
+  "ticket_id": "bd-7f3a",
+  "commit_sha": "e4d909c290d0fb1ca068ffaddf22cbd0a1b2c3d4",
+  "expires_on_commit_change": true,
+  "reviewer_skill": "review-skeptic",
+  "reviewer_model": "frontier-distinct-family",
+  "overall_status": "CHALLENGE",
+  "inconclusive_equals_pass": false,
+  "certance_gates": {
+    "G1_PROVENANCE": { "status": "PASS", "waivable": false },
+    "G2_TEST_INTEGRITY": { "status": "PASS" },
+    "G3_BEHAVIORAL_EVIDENCE": { "status": "PASS" },
+    "G4_CONTRACT_CHECK": { "status": "PASS" },
+    "G5_BLAST_RADIUS_MATCH": { "status": "CHALLENGE", "note": "Touched shared logger" }
+  },
+  "explainability_bar": {
+    "why_this_exists": "Closes cross-tenant read vector identified in DEC-001.",
+    "chestertons_fence_checked": true,
+    "challenge_items": [
+      "Revert unrelated edit in src/shared/logger.ts to stay within write_allowlist."
+    ]
+  }
+}`
+      },
+      evidence: {
+        title: 'Evidence Packet (7-Field PR Summary + verify-gate Receipt)',
+        subtitle: 'Shifts human review from reading 1,200 lines of raw diff to inspecting deterministic proof.',
+        code: `# Evidence Packet — bd-7f3a (Tier 3)
+1. Intent & Spec Hash:   Enforce tenant_id RLS (sha256:9f86d081...)
+2. Decision Ledger:      DEC-001 (RLS at DB layer), DEC-002 (403 + audit)
+3. Blast Radius:         3/12 files modified (100% inside write_allowlist)
+4. Behavioral Proof:     Playwright trace + Postgres cross-tenant negative test PASS
+5. Council Verdicts:     Skeptic: PASS | Principles: PASS | North Star: ALIGNED
+6. Rollback Plan:        Down-migration 20261126_revert_rls.sql verified
+7. Out-of-Band Receipt:  .trellis/verdicts/bd-7f3a.receipt.json
+
+--- Out-of-Band verify-gate Receipt ---
+{
+  "gate_runner": "bin/verify-gate@v2.4",
+  "commit_sha": "e4d909c290d0fb1ca068ffaddf22cbd0a1b2c3d4",
+  "checks": { "typecheck": "PASS", "tach": "PASS", "semgrep": "PASS", "rls_smoke": "PASS" },
+  "duration_ms": 4820,
+  "signature": "ed25519:7a9c...f31e"
+}`
+      },
+      guardrails: {
+        title: 'tach.toml & .semgrep/agent-guardrails.yaml',
+        subtitle: 'Concrete Layer 2 deterministic guardrails with ADR-citing root-cause remediation messages.',
+        code: `# === tach.toml (Layered Module Boundaries) ===
+[[modules]]
+path = "src/domain"
+depends_on = []
+
+[[modules]]
+path = "src/application"
+depends_on = ["src/domain"]
+
+[[modules]]
+path = "src/infrastructure"
+depends_on = ["src/domain", "src/application"]
+
+# === .semgrep/agent-guardrails.yaml ===
+rules:
+  - id: ban-product-use-effect
+    languages: [typescript, tsx]
+    severity: ERROR
+    pattern: useEffect(...)
+    paths:
+      include: ["src/features/**"]
+    message: |
+      [ADR-014] Direct useEffect is banned in product features.
+      Root-cause fix: Use declarative data hooks (useQuery) or event handlers
+      so state transitions remain deterministic and testable.`
+      },
+      postmortem: {
+        title: '.trellis/postmortems/pm-2026-042.yaml',
+        subtitle: 'Pinpoint-Aggregate-Inject-Prove record with 20% holdout scorecard and scheduled retirement rule.',
+        code: `schema_version: "2026.1"
+id: "pm-2026-042"
+trigger: "review-principles bounce (3rd occurrence in 14 days)"
+root_cause_class: "ignored_architectural_boundary"
+pyramid_routing:
+  target_layer: "Layer 2 — Static Analysis"
+  artifact_created: ".semgrep/agent-guardrails.yaml#ban-direct-db-import"
+  prose_added_to_agents_md: false
+verification_scorecard:
+  holdout_eval_ratio: 0.20
+  false_positive_rate: 0.00
+  recurrence_30d: 0
+retirement_rule:
+  review_on_model_upgrade: true
+  retire_if: "Base model achieves 100% pass rate on holdout without hook for 2 releases"`
+      }
+    };
+
+    const FAILURE_ROUTES = {
+      hallucinated_api: {
+        layer: 'Layer 1 — Code & API Design + Layer 2 Static Analysis',
+        artifact: 'Export narrow, typed facade modules + enable strict typecheck / import-resolution lint.',
+        sensor: 'bin/verify-gate (tsc --noEmit / pyright strict)',
+        retirement: 'Keep permanently (zero runtime overhead; enforces correctness for humans too).'
+      },
+      ignored_boundary: {
+        layer: 'Layer 2 — Static Analysis & Fail-Closed Hooks',
+        artifact: 'Add explicit module dependency rule in tach.toml or dependency-cruiser + Semgrep rule citing ADR.',
+        sensor: 'PreToolUse fail-closed hook + CI verify-gate',
+        retirement: 'Keep permanently as structural architecture fitness function.'
+      },
+      goal_drift: {
+        layer: 'Layer 3 — Out-of-Band Verification + Review Council',
+        artifact: 'Require spec_hash in handoff.yaml + dispatch review-north-star in fresh, chat-stripped context.',
+        sensor: 'review-north-star verdict.json (ALIGNED / DRIFT)',
+        retirement: 'Trim extra prose checklists on model upgrades; retain fresh-context isolation.'
+      },
+      lost_handoff: {
+        layer: 'Layer 2 — Deterministic Schema Validation',
+        artifact: 'Enforce machine-validated handoff.yaml and ticket.json via scripts/validate-spec.py before dispatch.',
+        sensor: 'bin/trellis-run schema preflight check',
+        retirement: 'Keep schema contracts permanently; prune redundant prompt instructions.'
+      },
+      weak_test: {
+        layer: 'Layer 3 — Out-of-Band Runtime & Formal Verification',
+        artifact: 'Add G2 Test Integrity gate (mutation/diff check) + live CDP/Playwright driver via feature-map.md.',
+        sensor: 'bin/verify-gate --driver runtime (INCONCLUSIVE != PASS)',
+        retirement: 'Retire redundant smoke scripts only when superseded by faster property-based checks.'
+      },
+      missing_contract: {
+        layer: 'Layer 1 — API Design + Layer 4 Minimal Prose',
+        artifact: 'Add 3–5 line entry to constraints.md and codify the contract in JSON Schema / OpenAPI.',
+        sensor: 'G4 Contract Check in verify-gate',
+        retirement: 'Prune constraints.md entry once enforced deterministically by schema codegen.'
+      }
+    };
+
+    const ROLLOUT_WAVES = [
+      {
+        wave: 'Wave 1',
+        title: 'Prune Prose & 1 Hard Boundary',
+        color: 'text-emerald-400',
+        items: [
+          { id: 'w1-1', text: 'Trim AGENTS.md to <100-line TOC pointer; remove auto-generated bloat' },
+          { id: 'w1-2', text: 'Create constraints.md and enforce 1 hard boundary (tach.toml or Semgrep)' },
+          { id: 'w1-3', text: 'Initialize software-factory/ repo with OS read-only mount / SHA pinning' }
+        ]
+      },
+      {
+        wave: 'Wave 2',
+        title: 'Out-of-Band verify-gate & Evidence Packets',
+        color: 'text-cyan-400',
+        items: [
+          { id: 'w2-1', text: 'Build bin/verify-gate emitting signed out-of-band JSON receipts' },
+          { id: 'w2-2', text: 'Author feature-map.md + 1 live runtime driver (Playwright/CDP or API)' },
+          { id: 'w2-3', text: 'Adopt 7-field Evidence Packet for all agent-assisted PRs' }
+        ]
+      },
+      {
+        wave: 'Wave 3',
+        title: 'Tiered Recipes, Decision Ledgers & Task Graphs',
+        color: 'text-purple-400',
+        items: [
+          { id: 'w3-1', text: 'Deploy Tier 1/2/3 YAML recipes + grill-and-size DEC-xxx Decision Ledger' },
+          { id: 'w3-2', text: 'Wire bin/ticket-ingest adapter (Local MD / Beads / GitHub / Linear)' },
+          { id: 'w3-3', text: 'Enable fresh-context 3-persona Review Council (distinct model family)' }
+        ]
+      },
+      {
+        wave: 'Wave 4',
+        title: 'Closed-Loop Postmortem & Scaffolding Pruning',
+        color: 'text-amber-400',
+        items: [
+          { id: 'w4-1', text: 'Operationalize run-postmortem + weed-to-rule graduation workflow' },
+          { id: 'w4-2', text: 'Enforce CI skill gates (skills-ref, skillcheck, agnix, skill-reach, skillevaluator)' },
+          { id: 'w4-3', text: 'Run 20% holdout scorecard & prune obsolete scaffolding on model upgrades' }
+        ]
+      }
+    ];
+
+    // =========================================================================
+    // UTILITIES: Clipboard (iframe-safe) & Minimal Syntax Highlighting
+    // =========================================================================
+    function copyText(text, label = 'Copied to clipboard') {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast(label);
+      } catch (err) {
+        showToast('Copy failed — select text manually');
+      }
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      document.getElementById('toast-msg').textContent = msg;
+      el.classList.remove('hidden');
+      el.classList.add('flex');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.add('hidden');
+        el.classList.remove('flex');
+      }, 2200);
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function highlightCode(raw) {
+      return escapeHtml(raw)
+        .replace(/(#.*$)/gm, '<span class="syn-com">$1</span>')
+        .replace(/(".*?")(?=\s*:)/g, '<span class="syn-key">$1</span>')
+        .replace(/^(\s*[a-zA-Z0-9_-]+)(:)/gm, '<span class="syn-key">$1</span>$2')
+        .replace(/(:\s*)(".*?")/g, '$1<span class="syn-str">$2</span>')
+        .replace(/\b(true|false|null)\b/g, '<span class="syn-bool">$1</span>');
+    }
+
+    // =========================================================================
+    // NAVIGATION & MOBILE SIDEBAR
+    // =========================================================================
+    const sidebar = document.getElementById('sidebar');
+    const backdrop = document.getElementById('sidebar-backdrop');
+
+    function closeMobileMenu() {
+      sidebar.classList.add('-translate-x-full');
+      backdrop.classList.add('hidden');
+    }
+    document.getElementById('mobile-menu-btn').addEventListener('click', () => {
+      sidebar.classList.remove('-translate-x-full');
+      backdrop.classList.remove('hidden');
+    });
+    document.getElementById('mobile-close-btn').addEventListener('click', closeMobileMenu);
+    backdrop.addEventListener('click', closeMobileMenu);
+
+    function setActiveView(viewId) {
+      document.querySelectorAll('.view-section').forEach(sec => sec.classList.add('hidden'));
+      const target = document.getElementById(`view-${viewId}`);
+      if (target) target.classList.remove('hidden');
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const isActive = btn.dataset.view === viewId;
+        btn.className = isActive
+          ? 'nav-btn flex w-full items-center gap-3 rounded-lg bg-emerald-500/15 border border-emerald-500/30 px-3 py-2.5 text-left text-sm font-semibold text-emerald-300 transition-colors'
+          : 'nav-btn flex w-full items-center gap-3 rounded-lg border border-transparent px-3 py-2.5 text-left text-sm font-medium text-slate-400 hover:bg-slate-800/60 hover:text-slate-200 transition-colors';
+      });
+      closeMobileMenu();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.addEventListener('click', () => setActiveView(btn.dataset.view));
+    });
+
+    // =========================================================================
+    // VIEW 1: ARCHITECTURE INSPECTOR
+    // =========================================================================
+    let currentArchNode = 'factory';
+    function renderArchInspector(nodeKey) {
+      currentArchNode = nodeKey;
+      const data = ARCH_NODES[nodeKey];
+      document.getElementById('insp-kicker').textContent = data.kicker;
+      document.getElementById('insp-title').textContent = data.title;
+      document.getElementById('insp-boundary').textContent = data.boundary;
+      document.getElementById('insp-tree').textContent = data.tree;
+      document.getElementById('insp-invariants').innerHTML = data.invariants
+        .map(inv => `<li class="flex items-start gap-2"><span class="font-mono text-emerald-400">▸</span><span>${inv}</span></li>`)
+        .join('');
+
+      document.querySelectorAll('.arch-node').forEach(el => {
+        if (el.dataset.node === nodeKey) {
+          el.classList.add('ring-2', 'ring-emerald-400/70');
+        } else {
+          el.classList.remove('ring-2', 'ring-emerald-400/70');
+        }
+      });
+    }
+
+    document.querySelectorAll('.arch-node').forEach(el => {
+      el.addEventListener('click', () => renderArchInspector(el.dataset.node));
+    });
+    document.getElementById('insp-copy-btn').addEventListener('click', () => {
+      copyText(ARCH_NODES[currentArchNode].tree, `Copied ${ARCH_NODES[currentArchNode].title} tree`);
+    });
+
+    // =========================================================================
+    // VIEW 2: EFFORT-TIER SIMULATOR
+    // =========================================================================
+    let currentTier = 2;
+    const STAGE_STYLES = {
+      skill: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
+      gate: 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300',
+      hitl: 'border-amber-500/50 bg-amber-500/15 text-amber-300',
+      writer: 'border-purple-500/40 bg-purple-500/10 text-purple-300'
+    };
+
+    function renderTier(tierNum) {
+      currentTier = tierNum;
+      const t = TIERS[tierNum];
+      document.querySelectorAll('.tier-btn').forEach(btn => {
+        const active = Number(btn.dataset.tier) === tierNum;
+        btn.className = active
+          ? 'tier-btn rounded-md bg-emerald-500/20 border border-emerald-500/40 px-3 py-1.5 font-mono text-xs font-semibold text-emerald-300 transition-colors'
+          : 'tier-btn rounded-md border border-transparent px-3 py-1.5 font-mono text-xs font-medium text-slate-400 hover:text-slate-200 transition-colors';
+      });
+
+      document.getElementById('tier-profile-strip').innerHTML = t.profile.map(p => `
+        <div class="rounded-lg border border-slate-800 bg-panel p-3">
+          <div class="font-mono text-[10px] uppercase tracking-wider text-slate-500">${p.label}</div>
+          <div class="mt-1 font-mono text-xs font-semibold ${p.color}">${p.val}</div>
+        </div>
+      `).join('');
+
+      document.getElementById('tier-pipeline').innerHTML = t.pipeline.map((step, idx) => `
+        <div class="flex items-center gap-2">
+          <span class="rounded-lg border px-3 py-1.5 font-mono text-xs font-medium ${STAGE_STYLES[step.type]}">${step.name}</span>
+          ${idx < t.pipeline.length - 1 ? '<span class="font-mono text-slate-600">→</span>' : ''}
+        </div>
+      `).join('');
+
+      document.getElementById('tier-routing').innerHTML = t.routing.map(r => `<p class="leading-relaxed">• ${r}</p>`).join('');
+      document.getElementById('tier-gates').innerHTML = t.gates.map(g => `<p class="leading-relaxed">• ${g}</p>`).join('');
+      document.getElementById('tier-recipe-filename').textContent = t.filename;
+      document.getElementById('tier-recipe-code').innerHTML = highlightCode(t.yaml);
+    }
+
+    document.querySelectorAll('.tier-btn').forEach(btn => {
+      btn.addEventListener('click', () => renderTier(Number(btn.dataset.tier)));
+    });
+    document.getElementById('copy-recipe-btn').addEventListener('click', () => {
+      copyText(TIERS[currentTier].yaml, `Copied ${TIERS[currentTier].filename}`);
+    });
+
+    // =========================================================================
+    // VIEW 3: SKILL CATALOG
+    // =========================================================================
+    let activeCategory = 'All';
+    let selectedSkillName = SKILLS[0].name;
+
+    function renderSkillDetail(skill) {
+      selectedSkillName = skill.name;
+      document.getElementById('sd-cat').textContent = skill.category;
+      document.getElementById('sd-name').textContent = skill.name;
+      document.getElementById('sd-desc').textContent = skill.summary;
+      document.getElementById('sd-inputs').textContent = skill.inputs;
+      document.getElementById('sd-outputs').textContent = skill.outputs;
+      document.getElementById('sd-assets').textContent = skill.assets;
+      document.getElementById('sd-isolation').textContent = skill.isolation;
+      document.getElementById('sd-frontmatter').innerHTML = highlightCode(skill.frontmatter);
+    }
+
+    function renderSkillGrid() {
+      const q = document.getElementById('skill-search').value.trim().toLowerCase();
+      const filtered = SKILLS.filter(s => {
+        const matchCat = activeCategory === 'All' || s.category === activeCategory;
+        const matchQ = !q || s.name.toLowerCase().includes(q) || s.summary.toLowerCase().includes(q) || s.category.toLowerCase().includes(q);
+        return matchCat && matchQ;
+      });
+
+      const grid = document.getElementById('skill-grid');
+      if (!filtered.length) {
+        grid.innerHTML = '<div class="col-span-full rounded-xl border border-slate-800 bg-panel p-6 text-center text-xs text-slate-400">No skills match your filter.</div>';
+        return;
+      }
+
+      grid.innerHTML = filtered.map(s => {
+        const isSel = s.name === selectedSkillName;
+        return `
+          <button type="button" data-skill="${s.name}" class="skill-card text-left rounded-xl border p-4 transition-all ${isSel ? 'border-emerald-500/60 bg-emerald-950/20' : 'border-slate-800 bg-panel hover:border-slate-600'}">
+            <div class="flex items-center justify-between">
+              <span class="font-mono text-xs font-bold text-white">${s.name}</span>
+              <span class="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">${s.category}</span>
+            </div>
+            <p class="mt-2 text-xs leading-relaxed text-slate-400 line-clamp-3">${s.summary}</p>
+            <div class="mt-3 font-mono text-[10px] text-slate-500">Isolation: <span class="text-slate-300">${s.isolation}</span></div>
+          </button>
+        `;
+      }).join('');
+
+      document.querySelectorAll('.skill-card').forEach(card => {
+        card.addEventListener('click', () => {
+          const found = SKILLS.find(x => x.name === card.dataset.skill);
+          if (found) {
+            renderSkillDetail(found);
+            renderSkillGrid();
+          }
+        });
+      });
+    }
+
+    document.querySelectorAll('.cat-pill').forEach(pill => {
+      pill.addEventListener('click', () => {
+        activeCategory = pill.dataset.cat;
+        updateCategoryPills();
+        renderSkillGrid();
+      });
+    });
+
+    function updateCategoryPills() {
+      document.querySelectorAll('.cat-pill').forEach(pill => {
+        const active = pill.dataset.cat === activeCategory;
+        pill.className = active
+          ? 'cat-pill rounded-full border border-emerald-500/50 bg-emerald-500/15 px-3 py-1 font-mono text-xs font-semibold text-emerald-300'
+          : 'cat-pill rounded-full border border-slate-700 bg-panel px-3 py-1 font-mono text-xs font-medium text-slate-400 hover:text-slate-200';
+      });
+    }
+
+    document.getElementById('skill-search').addEventListener('input', renderSkillGrid);
+    document.getElementById('sd-copy-btn').addEventListener('click', () => {
+      const s = SKILLS.find(x => x.name === selectedSkillName);
+      if (s) copyText(s.frontmatter, `Copied ${s.name} SKILL.md frontmatter`);
+    });
+
+    // =========================================================================
+    // VIEW 4: THE TRELLIS SCHEMAS
+    // =========================================================================
+    let currentSchemaKey = 'handoff';
+    function renderSchema(key) {
+      currentSchemaKey = key;
+      const sc = SCHEMAS[key];
+      document.getElementById('schema-title').textContent = sc.title;
+      document.getElementById('schema-subtitle').textContent = sc.subtitle;
+      document.getElementById('schema-code').innerHTML = highlightCode(sc.code);
+      document.getElementById('ticket-adapter-table').classList.toggle('hidden', key !== 'ticket');
+
+      document.querySelectorAll('.schema-tab').forEach(tab => {
+        const active = tab.dataset.schema === key;
+        tab.className = active
+          ? 'schema-tab rounded-lg border border-emerald-500/50 bg-emerald-500/15 px-3 py-1.5 font-mono text-xs font-semibold text-emerald-300'
+          : 'schema-tab rounded-lg border border-slate-700 bg-panel px-3 py-1.5 font-mono text-xs font-medium text-slate-400 hover:text-slate-200';
+      });
+    }
+
+    document.querySelectorAll('.schema-tab').forEach(tab => {
+      tab.addEventListener('click', () => renderSchema(tab.dataset.schema));
+    });
+    document.getElementById('copy-schema-btn').addEventListener('click', () => {
+      copyText(SCHEMAS[currentSchemaKey].code, `Copied ${SCHEMAS[currentSchemaKey].title}`);
+    });
+
+    // =========================================================================
+    // VIEW 5: CI COMMAND COPY
+    // =========================================================================
+    document.getElementById('copy-ci-btn').addEventListener('click', () => {
+      const cmd = `skills-ref validate ./skills/* && skillcheck --strict-vscode ./skills && agnix lint ./skills && skill-reach test && skillevaluator tier1`;
+      copyText(cmd, 'Copied CI validation command');
+    });
+
+    // =========================================================================
+    // VIEW 6: FAILURE ROUTER & 4-WAVE ROLLOUT TRACKER
+    // =========================================================================
+    function renderFailureRoute(key) {
+      const r = FAILURE_ROUTES[key];
+      document.getElementById('fail-output').innerHTML = `
+        <div><span class="font-mono text-[10px] uppercase text-slate-500">Target Pyramid Layer</span><div class="mt-0.5 font-semibold text-emerald-300">${r.layer}</div></div>
+        <div><span class="font-mono text-[10px] uppercase text-slate-500">Permanent Artifact to Build</span><div class="mt-0.5 text-slate-200">${r.artifact}</div></div>
+        <div><span class="font-mono text-[10px] uppercase text-slate-500">Verification Sensor</span><div class="mt-0.5 font-mono text-[11px] text-cyan-300">${r.sensor}</div></div>
+        <div><span class="font-mono text-[10px] uppercase text-slate-500">Retirement Rule</span><div class="mt-0.5 text-slate-400">${r.retirement}</div></div>
+      `;
+      document.querySelectorAll('.fail-btn').forEach(btn => {
+        const active = btn.dataset.fail === key;
+        btn.className = active
+          ? 'fail-btn rounded-md border border-emerald-500/60 bg-emerald-500/15 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-emerald-300'
+          : 'fail-btn rounded-md border border-slate-700 bg-canvas px-2.5 py-1.5 font-mono text-[11px] text-slate-400 hover:text-slate-200';
+      });
+    }
+
+    document.querySelectorAll('.fail-btn').forEach(btn => {
+      btn.addEventListener('click', () => renderFailureRoute(btn.dataset.fail));
+    });
+
+    // 4-Wave Rollout with localStorage
+    const STORAGE_KEY = 'garden_factory_rollout_v1';
+    function getRolloutState() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+      } catch {
+        return {};
+      }
+    }
+    function saveRolloutState(state) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch {}
+    }
+
+    function renderRollout() {
+      const state = getRolloutState();
+      let done = 0;
+      let total = 0;
+
+      const grid = document.getElementById('rollout-grid');
+      grid.innerHTML = ROLLOUT_WAVES.map(w => {
+        const itemsHtml = w.items.map(it => {
+          total++;
+          const checked = !!state[it.id];
+          if (checked) done++;
+          return `
+            <label class="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-800/80 bg-canvas p-2.5 hover:border-slate-700">
+              <input type="checkbox" data-roll="${it.id}" ${checked ? 'checked' : ''} class="roll-cb mt-0.5 h-4 w-4 rounded border-slate-600 bg-slate-900 text-emerald-500 focus:ring-emerald-500" />
+              <span class="text-xs leading-snug ${checked ? 'text-slate-500 line-through' : 'text-slate-200'}">${it.text}</span>
+            </label>
+          `;
+        }).join('');
+        return `
+          <div class="rounded-xl border border-slate-800 bg-panelAlt/60 p-4 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="font-mono text-xs font-bold uppercase ${w.color}">${w.wave}</span>
+              <span class="text-xs font-semibold text-white">${w.title}</span>
+            </div>
+            <div class="space-y-2">${itemsHtml}</div>
+          </div>
+        `;
+      }).join('');
+
+      const pct = Math.round((done / total) * 100);
+      document.getElementById('rollout-pct').textContent = `${pct}% Complete (${done}/${total})`;
+      document.getElementById('sidebar-progress-text').textContent = `${done} / ${total}`;
+      document.getElementById('sidebar-progress-bar').style.width = `${pct}%`;
+
+      document.querySelectorAll('.roll-cb').forEach(cb => {
+        cb.addEventListener('change', () => {
+          const st = getRolloutState();
+          st[cb.dataset.roll] = cb.checked;
+          saveRolloutState(st);
+          renderRollout();
+        });
+      });
+    }
+
+    document.getElementById('reset-rollout-btn').addEventListener('click', () => {
+      saveRolloutState({});
+      renderRollout();
+      showToast('Rollout tracker reset');
+    });
+
+    // =========================================================================
+    // INITIALIZE APP
+    // =========================================================================
+    setActiveView('overview');
+    renderArchInspector('factory');
+    renderTier(2);
+    updateCategoryPills();
+    renderSkillDetail(SKILLS[0]);
+    renderSkillGrid();
+    renderSchema('handoff');
+    renderFailureRoute('ignored_boundary');
+    renderRollout();
+  </script>
+</body>
+</html>

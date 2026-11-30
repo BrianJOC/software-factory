@@ -1,0 +1,7 @@
+{
+  "name": "software-factory",
+  "version": "1.0.0",
+  "description": "Runtime-agnostic deterministic software factory skills for intake, verification, adversarial review, and codebase gardening.",
+  "license": "MIT",
+  "repository": "https://github.com/BrianJOC/software-factory"
+}

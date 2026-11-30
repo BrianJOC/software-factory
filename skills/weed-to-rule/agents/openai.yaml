@@ -1,0 +1,5 @@
+interface:
+  display_name: "Weed-to-Rule Graduation"
+  short_description: "Graduates recurring review findings or postmortems into deterministic static checks and tests."
+policy:
+  allow_implicit_invocation: false

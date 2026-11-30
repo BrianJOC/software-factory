@@ -1,0 +1,59 @@
+schema_version: "1.0.0"
+recipe_id: "postmortem-gardening"
+tier: 0
+door_type: "maintenance"
+stop_before_implementation: true
+description: "Closed-loop postmortem-to-guardrail pipeline: Pinpoint-Aggregate-Inject-Prove forensics, human promotion gate, deterministic rule graduation, and verification."
+
+sandbox:
+  provider: "docker-microvm"
+  network_egress: "deny"
+  secrets_mounted: false
+  git_worktree: true
+
+stages:
+  - id: "forensics"
+    kind: "agent_skill"
+    skill: "run-postmortem"
+    role: "gardening_analyst"
+    context_isolation: "fresh"
+    outputs: [".trellis/postmortems/latest.yaml"]
+
+  - id: "approve_guardrail_promotion"
+    kind: "human_approval"
+    stop_before_implementation: true
+    requires_artifact: ".trellis/postmortems/latest.yaml"
+
+  - id: "graduate_rule"
+    kind: "agent_skill"
+    skill: "weed-to-rule"
+    role: "slice_implementer_frontier"
+    context_isolation: "fresh"
+
+  - id: "verify_guardrail"
+    kind: "deterministic_gate"
+    command: "verify-gate diff-integrity --base origin/main --head HEAD"
+    execution_boundary: "out_of_band"
+    goal_gate: true
+    on_fail:
+      retry_target: "graduate_rule"
+      max_retries: 2
+
+  - id: "review_guardrail"
+    kind: "agent_skill"
+    skill: "review-principles"
+    role: "principles_reviewer_fast"
+    context_isolation: "fresh"
+    strip_builder_reasoning: true
+    output_schema: "schemas/verdict.schema.json"
+    goal_gate: true
+
+  - id: "emit_gardening_pr"
+    kind: "safe_output"
+    capabilities:
+      create_pull_request:
+        max: 1
+        draft: false
+        labels: ["trellis:gardening"]
+    attach_artifacts:
+      - ".trellis/postmortems/latest.yaml"

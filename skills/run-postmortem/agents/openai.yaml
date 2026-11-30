@@ -1,0 +1,5 @@
+interface:
+  display_name: "Run Postmortem Forensics"
+  short_description: "Pinpoint-Aggregate-Inject-Prove forensics routing permanent fixes up the Inverted Pyramid."
+policy:
+  allow_implicit_invocation: false

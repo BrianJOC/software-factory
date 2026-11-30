@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://software-factory.local/schemas/model-routing.schema.json",
+  "title": "Trellis Model & Resource Routing Stylesheet",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "approved_backends", "roles"],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "approved_backends": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "roles": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["backend", "model_family", "model", "reasoning_effort", "verification_cadence"],
+        "properties": {
+          "backend": { "type": "string", "minLength": 1 },
+          "model_family": { "type": "string", "minLength": 1 },
+          "model": { "type": "string", "minLength": 1 },
+          "reasoning_effort": {
+            "type": "string",
+            "enum": ["low", "medium", "high", "xhigh"]
+          },
+          "verification_cadence": {
+            "type": "string",
+            "enum": ["inner-loop", "final-gate", "single-pass"]
+          },
+          "isolation": {
+            "type": "string",
+            "enum": ["shared", "fresh_worktree", "read_only_ephemeral_fresh_context"]
+          }
+        }
+      }
+    }
+  }
+}

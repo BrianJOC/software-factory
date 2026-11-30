@@ -1,0 +1,30 @@
+schema_version: "1.0.0"
+postmortem_id: "PM-2026-0001"
+trigger_source: "repeated_review_comment"
+recurrence_count: 3
+linked_traces:
+  - session_id: "sess-example-001"
+    pr_url: "https://example.invalid/pull/1"
+    fault_edit_index: 12
+    ghost_nodes:
+      - "constraints.md"
+root_cause_class: "ignored_convention"
+
+pyramid_routing:
+  target_layer: "static_analysis_and_hook"
+  prose_bloating_rejected_reason: "Rule already existed in prose; 3 independent sessions ignored it."
+  permanent_artifacts:
+    - kind: "boundary_rule"
+      path: "internal/arch_test.go"
+      remediation_message: "Layer violation: import allowed leaves only; see constraints.md."
+      fail_closed_exit_code: 1
+
+proof_and_retirement:
+  holdout_split_pct: 20
+  scorecard_metrics:
+    triggered_count: 0
+    recurred_count: 0
+    prevented_count: 0
+  review_after_days: 30
+  retirement_rule: "Retire or escalate to API redesign if recurred_count / triggered_count > 0.15 after 30 triggers."
+  approved_by: null

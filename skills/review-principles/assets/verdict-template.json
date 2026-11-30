@@ -1,0 +1,31 @@
+{
+  "schema_version": "1.0.0",
+  "verdict_id": "VRD-tr-7c4e91-principles-r1",
+  "ticket_id": "tr-7c4e91",
+  "spec_hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "evaluated_commit_sha": "0000000",
+  "evidence_packet_sha256": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "reviewer": {
+    "skill": "review-principles",
+    "kind": "cross_model_agent",
+    "model": "distinct-fast-model",
+    "isolation_mode": "read_only_ephemeral_fresh_context",
+    "builder_reasoning_stripped": true,
+    "review_axis": ["constraints_compliance", "layering_and_craft", "weed_to_rule"]
+  },
+  "verdict": "PASS",
+  "cycle_index": 1,
+  "max_cycles": 3,
+  "certance_gates": {
+    "G1_provenance": { "status": "PASS", "waivable": false, "detail": "Provenance metadata verified." },
+    "G2_test_integrity": { "status": "PASS", "detail": "Tests remain intact and non-weakened." },
+    "G3_behavioral_evidence": { "status": "PASS", "detail": "Evidence packet attached." },
+    "G4_contract_check": { "status": "PASS", "detail": "Public interfaces conform to constraints.md." },
+    "G5_blast_radius": { "status": "PASS", "detail": "Changes stay within declared module boundary." }
+  },
+  "decision_coverage": {
+    "DEC-001": "VERIFIED"
+  },
+  "findings": [],
+  "expires_on_commit_change": true
+}

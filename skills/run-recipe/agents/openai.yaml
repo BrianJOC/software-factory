@@ -1,0 +1,5 @@
+interface:
+  display_name: "Run Declarative Recipe"
+  short_description: "Drives a .trellis/recipes/*.recipe.yaml workflow via trellis-run and parallel subagents."
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,53 @@
+schema_version: "1.0.0"
+approved_backends: ["hermes", "claude-code", "codex-cli", "cursor-cli", "agy"]
+
+roles:
+  intake_architect:
+    backend: "claude-code"
+    model_family: "family-a"
+    model: "frontier-reasoning-a"
+    reasoning_effort: "high"
+    verification_cadence: "final-gate"
+    isolation: "shared"
+  slice_implementer_fast:
+    backend: "codex-cli"
+    model_family: "family-b"
+    model: "cost-optimized-coder-b"
+    reasoning_effort: "medium"
+    verification_cadence: "inner-loop"
+    isolation: "fresh_worktree"
+  slice_implementer_frontier:
+    backend: "codex-cli"
+    model_family: "family-b"
+    model: "frontier-coder-b"
+    reasoning_effort: "high"
+    verification_cadence: "final-gate"
+    isolation: "fresh_worktree"
+  runtime_verifier:
+    backend: "codex-cli"
+    model_family: "family-b"
+    model: "cost-optimized-coder-b"
+    reasoning_effort: "medium"
+    verification_cadence: "final-gate"
+    isolation: "fresh_worktree"
+  adversarial_reviewer:
+    backend: "claude-code"
+    model_family: "family-a"
+    model: "frontier-reviewer-a"
+    reasoning_effort: "xhigh"
+    verification_cadence: "single-pass"
+    isolation: "read_only_ephemeral_fresh_context"
+  principles_reviewer_fast:
+    backend: "claude-code"
+    model_family: "family-a"
+    model: "fast-reviewer-a"
+    reasoning_effort: "medium"
+    verification_cadence: "single-pass"
+    isolation: "read_only_ephemeral_fresh_context"
+  gardening_analyst:
+    backend: "claude-code"
+    model_family: "family-a"
+    model: "frontier-reasoning-a"
+    reasoning_effort: "high"
+    verification_cadence: "final-gate"
+    isolation: "fresh_worktree"

@@ -1,0 +1,43 @@
+schema_version: "1.0.0"
+handoff_id: "HND-2026-0001"
+created_at: "2026-11-29T00:00:00Z"
+origin_ref: "https://example.invalid/issues/1"
+owner: "owner@example.dev"
+
+effort_sizing:
+  tier: "tier-2-standard"
+  door_type: "two-way"
+  risk_profile:
+    consequence: "medium"
+    uncertainty: "medium"
+    reversibility: "high"
+    evidence_strength: "high"
+  rationale: "Reversible feature scoped to a single domain module with deterministic tests."
+
+specification:
+  spec_path: "docs/specs/HND-2026-0001-spec.md"
+  spec_hash: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  glossary_refs:
+    - "constraints.md"
+  blast_radius_budget:
+    allowed_paths:
+      - "src/module/**"
+    forbidden_paths:
+      - "infra/prod/**"
+    max_files_per_slice: 8
+
+decision_ledger:
+  - id: "DEC-001"
+    status: "active"
+    question: "What invariant must hold across all failure modes?"
+    raw_answer: "Fail closed with a structured diagnostic error; never silently pass."
+    normalized_constraint: "Invalid or missing inputs return non-zero exit code and structured error."
+    verification_ref: "tests/module_test"
+
+handoff_contract:
+  stop_before_implementation: true
+  required_approvals:
+    - role: "spec-reviewer"
+      approved_by: null
+      approved_at: null
+  next_recipe: ".trellis/recipes/tier-2-standard.recipe.yaml"

@@ -1,0 +1,13 @@
+{
+  "name": "software-factory",
+  "displayName": "Software Factory",
+  "version": "1.0.0",
+  "description": "Composable passive skills for deterministic intake, vertical slicing, adversarial review, and codebase gardening.",
+  "author": {
+    "name": "BrianJOC"
+  },
+  "repository": "https://github.com/BrianJOC/software-factory",
+  "license": "MIT",
+  "keywords": ["agentskills", "verification", "gardening"],
+  "defaultEnabled": true
+}

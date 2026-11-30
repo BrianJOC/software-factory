@@ -1,0 +1,50 @@
+# Hermit local state & caches (keep bin/hermit, bin/activate-hermit*, bin/hermit.hcl, bin/.*.pkg, and tool symlinks tracked)
+.hermit/
+bin/hermit.hcl.local
+
+# Go build, workspace, and test/profile artifacts
+dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+*.prof
+coverage.html
+coverage.txt
+go.work
+go.work.sum
+
+# Python local state (Hermit-pinned python3/pip)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Secrets and local environment overrides
+.env
+.env.*
+!.env.example
+*.local
+*.local.*
+
+# Ephemeral agent, sandbox, and runtime verification outputs
+.trellis/tmp/
+.trellis/runs/
+artifacts/
+*.log
+.claude/settings.local.json
+.codex/
+.hermes/
+
+# OS & editor noise
+.DS_Store
+._*
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+.vscode/

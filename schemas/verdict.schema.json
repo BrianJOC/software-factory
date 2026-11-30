@@ -1,0 +1,215 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://software-factory.local/schemas/verdict.schema.json",
+  "title": "Trellis Adversarial Review Verdict",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "verdict_id",
+    "ticket_id",
+    "spec_hash",
+    "evaluated_commit_sha",
+    "evidence_packet_sha256",
+    "reviewer",
+    "verdict",
+    "cycle_index",
+    "max_cycles",
+    "certance_gates",
+    "decision_coverage",
+    "findings",
+    "expires_on_commit_change"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "verdict_id": {
+      "type": "string",
+      "pattern": "^VRD-[A-Za-z0-9-]+$"
+    },
+    "ticket_id": {
+      "type": "string",
+      "pattern": "^[a-z]{2,4}-[a-z0-9]{4,12}$"
+    },
+    "spec_hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{16,64}$"
+    },
+    "evaluated_commit_sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{7,40}$"
+    },
+    "evidence_packet_sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{16,64}$"
+    },
+    "reviewer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "skill",
+        "kind",
+        "model",
+        "isolation_mode",
+        "builder_reasoning_stripped",
+        "review_axis"
+      ],
+      "properties": {
+        "skill": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["cross_model_agent", "human_reviewer", "deterministic_verifier"]
+        },
+        "model": { "type": "string", "minLength": 1 },
+        "isolation_mode": {
+          "type": "string",
+          "enum": ["read_only_ephemeral_fresh_context", "isolated_worktree_read_only"]
+        },
+        "builder_reasoning_stripped": {
+          "type": "boolean",
+          "const": true
+        },
+        "review_axis": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "verdict": {
+      "type": "string",
+      "enum": ["PASS", "CHALLENGE", "BLOCK"]
+    },
+    "cycle_index": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3
+    },
+    "max_cycles": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3
+    },
+    "certance_gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "G1_provenance",
+        "G2_test_integrity",
+        "G3_behavioral_evidence",
+        "G4_contract_check",
+        "G5_blast_radius"
+      ],
+      "properties": {
+        "G1_provenance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "waivable", "detail"],
+          "properties": {
+            "status": { "type": "string", "enum": ["PASS", "FAIL", "CHALLENGE", "INCONCLUSIVE"] },
+            "waivable": { "type": "boolean", "const": false },
+            "detail": { "type": "string", "minLength": 1 }
+          }
+        },
+        "G2_test_integrity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "detail"],
+          "properties": {
+            "status": { "type": "string", "enum": ["PASS", "FAIL", "CHALLENGE", "INCONCLUSIVE", "NOT_APPLICABLE"] },
+            "detail": { "type": "string", "minLength": 1 }
+          }
+        },
+        "G3_behavioral_evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "detail"],
+          "properties": {
+            "status": { "type": "string", "enum": ["PASS", "FAIL", "CHALLENGE", "INCONCLUSIVE", "NOT_APPLICABLE"] },
+            "detail": { "type": "string", "minLength": 1 }
+          }
+        },
+        "G4_contract_check": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "detail"],
+          "properties": {
+            "status": { "type": "string", "enum": ["PASS", "FAIL", "CHALLENGE", "INCONCLUSIVE", "NOT_APPLICABLE"] },
+            "detail": { "type": "string", "minLength": 1 }
+          }
+        },
+        "G5_blast_radius": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "detail"],
+          "properties": {
+            "status": { "type": "string", "enum": ["PASS", "FAIL", "CHALLENGE", "INCONCLUSIVE", "NOT_APPLICABLE"] },
+            "detail": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
+    "decision_coverage": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "enum": ["VERIFIED", "NOT_VERIFIED", "INCONCLUSIVE"]
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "severity",
+          "category",
+          "location",
+          "grounded_by",
+          "claim",
+          "remediation"
+        ],
+        "properties": {
+          "id": { "type": "string", "pattern": "^FND-[0-9]{2,}$" },
+          "severity": { "type": "string", "enum": ["blocking", "challenge", "advisory"] },
+          "category": { "type": "string", "minLength": 1 },
+          "location": { "type": "string", "minLength": 1 },
+          "grounded_by": { "type": "string", "minLength": 1 },
+          "claim": { "type": "string", "minLength": 1 },
+          "remediation": { "type": "string", "minLength": 1 },
+          "candidate_rule": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "human_signoff": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["required", "approver", "explainability_attestation", "waiver"],
+      "properties": {
+        "required": { "type": "boolean" },
+        "approver": { "type": ["string", "null"] },
+        "explainability_attestation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["what_changes", "what_must_stay_untouched", "what_would_make_it_wrong"],
+          "properties": {
+            "what_changes": { "type": ["string", "null"] },
+            "what_must_stay_untouched": { "type": ["string", "null"] },
+            "what_would_make_it_wrong": { "type": ["string", "null"] }
+          }
+        },
+        "waiver": { "type": ["string", "null"] }
+      }
+    },
+    "expires_on_commit_change": {
+      "type": "boolean",
+      "const": true
+    }
+  }
+}

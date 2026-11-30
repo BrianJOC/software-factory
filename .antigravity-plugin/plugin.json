@@ -1,0 +1,20 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "software-factory",
+  "displayName": "Software Factory Toolkit",
+  "version": "1.0.0",
+  "description": "Deterministic intake, vertical-slice execution, adversarial review, and brownfield codebase gardening skills.",
+  "author": {
+    "name": "BrianJOC",
+    "url": "https://github.com/BrianJOC/software-factory"
+  },
+  "repository": "https://github.com/BrianJOC/software-factory",
+  "license": "MIT",
+  "keywords": ["agentskills", "gardening", "verification"],
+  "suggestedPrompts": [
+    "Run /run-recipe on .trellis/recipes/tier-2-standard.recipe.yaml.",
+    "Run /tend-garden against the latest garden-init readiness report.",
+    "Run /grill-and-size on this feature proposal and stop before implementation.",
+    "Run /review-skeptic on the current staged diff."
+  ]
+}

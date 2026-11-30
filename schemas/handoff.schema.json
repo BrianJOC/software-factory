@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://software-factory.local/schemas/handoff.schema.json",
+  "title": "Trellis Intake Handoff",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "handoff_id",
+    "created_at",
+    "origin_ref",
+    "owner",
+    "effort_sizing",
+    "specification",
+    "decision_ledger",
+    "handoff_contract"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "handoff_id": {
+      "type": "string",
+      "pattern": "^HND-[A-Za-z0-9-]+$"
+    },
+    "created_at": {
+      "type": "string",
+      "minLength": 10
+    },
+    "origin_ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "owner": {
+      "type": "string",
+      "minLength": 1
+    },
+    "effort_sizing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tier", "door_type", "risk_profile", "rationale"],
+      "properties": {
+        "tier": {
+          "type": "string",
+          "enum": ["tier-1-direct", "tier-2-standard", "tier-3-heavy"]
+        },
+        "door_type": {
+          "type": "string",
+          "enum": ["two-way", "one-way"]
+        },
+        "risk_profile": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["consequence", "uncertainty", "reversibility", "evidence_strength"],
+          "properties": {
+            "consequence": { "type": "string", "enum": ["low", "medium", "high"] },
+            "uncertainty": { "type": "string", "enum": ["low", "medium", "high"] },
+            "reversibility": { "type": "string", "enum": ["low", "medium", "high"] },
+            "evidence_strength": { "type": "string", "enum": ["low", "medium", "high"] }
+          }
+        },
+        "rationale": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "specification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["spec_path", "spec_hash", "blast_radius_budget"],
+      "properties": {
+        "spec_path": { "type": "string", "minLength": 1 },
+        "spec_hash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{16,64}$"
+        },
+        "glossary_refs": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "blast_radius_budget": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["allowed_paths", "forbidden_paths", "max_files_per_slice"],
+          "properties": {
+            "allowed_paths": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "forbidden_paths": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "max_files_per_slice": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      }
+    },
+    "decision_ledger": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "status",
+          "question",
+          "raw_answer",
+          "normalized_constraint",
+          "verification_ref"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^DEC-[0-9]{3,}$"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["active", "revised", "deferred", "superseded"]
+          },
+          "question": { "type": "string", "minLength": 1 },
+          "raw_answer": { "type": "string", "minLength": 1 },
+          "normalized_constraint": { "type": "string", "minLength": 1 },
+          "verification_ref": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "handoff_contract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stop_before_implementation", "required_approvals", "next_recipe"],
+      "properties": {
+        "stop_before_implementation": { "type": "boolean" },
+        "required_approvals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["role", "approved_by", "approved_at"],
+            "properties": {
+              "role": { "type": "string", "minLength": 1 },
+              "approved_by": { "type": ["string", "null"] },
+              "approved_at": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "next_recipe": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}
