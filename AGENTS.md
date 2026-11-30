@@ -12,7 +12,7 @@ Runtime-agnostic, composable software factory conforming to `agentskills.io`.
 - `schemas/` — Draft 2020-12 JSON Schemas (`handoff`, `ticket`, `verdict`, `postmortem`, `model-routing`, `recipe`, `readiness-report`, `factory-lock`, `phase-state`, `garden-config`).
 - `skills/` — 12 canonical passive `agentskills.io` skills (`SKILL.md` <200 lines; `references/`, `assets/`, `agents/openai.yaml`).
 - `.trellis/` — Declarative recipes (`recipes/`), `model-routing.yaml`, and local state dirs (`handoffs/`, `tickets/`, `verdicts/`, `postmortems/`).
-- `docs/USAGE.md`, `docs/templates/`, & `docs/reference/` — Multi-runtime setup, IaC CI templates, and architecture references.
+- `docs/USAGE.md` & `docs/templates/` — Multi-runtime setup and IaC CI templates.
 
 ## Commands (Hermit)
 Run `. bin/activate-hermit` first, or invoke tools via `./bin/` and `make`:
