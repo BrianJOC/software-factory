@@ -1,10 +1,10 @@
 # Software Factory — Usage & Multi-Runtime Guide
 
-## 1. Install the 4 Deterministic Go CLIs
+## 1. Install the 5 Deterministic Go CLIs
 
 ### Local Workstation (from this clone)
 ```bash
-make install   # installs validate-factory, verify-gate, garden-init, trellis-run into /opt/homebrew/bin (if writable) or ~/bin
+make install   # installs validate-factory, verify-gate, garden-init, trellis-run, trellis-retro into /opt/homebrew/bin (if writable) or ~/bin
 ```
 
 ### Any Other Machine / CI (once pushed to GitHub)
@@ -65,10 +65,21 @@ Use `.trellis/recipes/infra-change.recipe.yaml` (and the reusable SHA-pinned CI 
 
 ## 4. Run Recipes in Model A (Inside Your Agent — Zero Extra API Keys)
 
-Just invoke **`/run-recipe`** (or `$run-recipe` / `/skill run-recipe`) and point it at a recipe file (for example, `.trellis/recipes/tier-3-heavy.recipe.yaml`). The skill drives the deterministic loop automatically via `trellis-run`:
+Run **`/grill-and-size`** (and **`/draft-spec`** for Tier 2/3), then invoke bare **`/run-recipe`** (or `$run-recipe` / `/skill run-recipe`). `trellis-run` automatically resolves the recipe from `.trellis/handoffs/` (using built-in embedded recipes if the target repo does not vendor `.trellis/recipes/`) and fast-forwards past already-completed intake/spec stages:
 
 - Spawns parallel isolated subagents for unblocked `AFK` tickets and 3-persona fresh-context reviews using your existing subscription.
 - Uses `trellis-run complete-stage` for completed agent stages (mechanically blocked from bypassing `human_approval` gates).
 - Stops and waits for your explicit sign-off (`trellis-run approve`) only on `human_approval` gates and `HITL`-tagged tickets.
 
-*(For unattended CI or cross-vendor headless runs with API keys and `sops exec-env`, pass `--mode exec` to `trellis-run start`.)*
+*(Pass `--recipe <name-or-path>` to select a specific recipe explicitly, `--fresh` to disable artifact fast-forward, or `--mode exec` for unattended headless CI runs.)*
+
+---
+
+## 5. Post-PR Observations & Batch Retro Weeding
+
+Capture lightweight corrections right after PR reviews or external feedback—just say *"log this for the retro"* / *"add this to the postmortem"* (triggers passive **`/add-to-retro`**) or run directly:
+```bash
+trellis-retro capture --source human-pr-review --summary "Handler skipped tenant check" --ref "PR#42" --files "internal/server/handler.go" --tags "auth" --scope repo
+```
+
+Periodically run **`/run-retro`** (or `trellis-retro digest --target . --since 14d` / `/run-recipe retro-weeding`) to aggregate all 4 streams (observations, verdicts/audits, git churn/reverts, and guardrail retirement scorecards) and graduate approved weeds.

@@ -22,6 +22,7 @@ func TestSkillAssetTemplatesConformToSchemas(t *testing.T) {
 		{"skills/grill-and-size/assets/handoff-template.yaml", "handoff.schema.json", true},
 		{"skills/slice-tickets/assets/ticket-template.md", "ticket.schema.json", true},
 		{"skills/run-postmortem/assets/postmortem-template.yaml", "postmortem.schema.json", true},
+		{"skills/add-to-retro/assets/observation-template.yaml", "observation.schema.json", true},
 		{"skills/review-skeptic/assets/verdict-template.json", "verdict.schema.json", true},
 		{"skills/review-principles/assets/verdict-template.json", "verdict.schema.json", true},
 		{"skills/review-north-star/assets/verdict-template.json", "verdict.schema.json", true},

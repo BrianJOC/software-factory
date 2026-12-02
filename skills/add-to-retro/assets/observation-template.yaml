@@ -1,0 +1,16 @@
+schema_version: "1.0.0"
+obs_id: "OBS-20261201-0001"
+created_at: "2026-12-01T18:00:00Z"
+source: "human-pr-review"
+summary: "PATCH handler skipped tenant authorization check."
+scope: "repo"
+status: "open"
+ref: "PR#42"
+commit_sha: "0123456789abcdef0123456789abcdef01234567"
+files:
+  - "internal/server/handler.go"
+tags:
+  - "auth"
+excerpt: |-
+  Review comment:
+  All mutating routes must validate tenant ownership via requireTenant().

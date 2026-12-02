@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://software-factory.local/schemas/observation.schema.json",
+  "title": "Trellis Retro Observation Record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "obs_id",
+    "created_at",
+    "source",
+    "summary",
+    "scope",
+    "status"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "obs_id": {
+      "type": "string",
+      "pattern": "^OBS-[A-Za-z0-9-]+$"
+    },
+    "created_at": {
+      "type": "string",
+      "minLength": 10
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "human-pr-review",
+        "external-review",
+        "post-merge-fix",
+        "agent-friction",
+        "prod-incident"
+      ]
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1
+    },
+    "scope": {
+      "type": "string",
+      "enum": ["repo", "factory", "unknown"]
+    },
+    "status": {
+      "type": "string",
+      "enum": ["open", "watching", "graduated", "dismissed"]
+    },
+    "ref": {
+      "type": "string"
+    },
+    "commit_sha": {
+      "type": "string"
+    },
+    "files": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "excerpt": {
+      "type": "string"
+    },
+    "resolution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["resolved_at", "reason"],
+      "properties": {
+        "resolved_at": { "type": "string", "minLength": 10 },
+        "postmortem_id": { "type": "string" },
+        "review_after": { "type": "string" },
+        "reason": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

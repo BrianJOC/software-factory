@@ -1,0 +1,82 @@
+schema_version: "1.0.0"
+recipe_id: "retro-weeding"
+tier: 0
+door_type: "maintenance"
+stop_before_implementation: true
+description: "Periodic post-PR retrospective and multi-weed gardening pipeline: 4-stream deterministic digest, cluster triage, human weeding selection, isolated per-weed graduation, dual review, and gardening PR."
+
+sandbox:
+  provider: "docker-microvm"
+  network_egress: "deny"
+  secrets_mounted: false
+  git_worktree: true
+
+stages:
+  - id: "collect_digest"
+    kind: "deterministic_gate"
+    command: "trellis-retro digest --target . --since 14d --json --out .trellis/tmp/retro-digest.json"
+    execution_boundary: "out_of_band"
+    goal_gate: false
+
+  - id: "cluster_and_triage"
+    kind: "agent_skill"
+    skill: "run-retro"
+    role: "gardening_analyst"
+    context_isolation: "fresh"
+    outputs: [".trellis/tmp/retro-summary.md"]
+
+  - id: "approve_weeding_plan"
+    kind: "human_approval"
+    stop_before_implementation: true
+    requires_artifact: ".trellis/tmp/retro-summary.md"
+
+  - id: "slice_weeding_tickets"
+    kind: "agent_skill"
+    skill: "slice-tickets"
+    role: "intake_architect"
+    context_isolation: "fresh"
+
+  - id: "graduate_weeds"
+    kind: "parallel_ready_frontier"
+    max_concurrency: 3
+    per_slice_pipeline:
+      - id: "graduate"
+        kind: "agent_skill"
+        skill: "weed-to-rule"
+        role: "slice_implementer_frontier"
+        context_isolation: "fresh"
+      - id: "verify_guardrail"
+        kind: "deterministic_gate"
+        command: "verify-gate diff-integrity --base origin/main --head HEAD && verify-gate blast-radius --ticket ${slice.path} --base origin/main --head HEAD"
+        execution_boundary: "out_of_band"
+        required_gates: ["G1_provenance", "G2_test_integrity", "G5_blast_radius"]
+        goal_gate: true
+        on_fail:
+          retry_target: "graduate"
+          max_retries: 2
+
+  - id: "review_guardrails"
+    kind: "parallel_review"
+    context_isolation: "fresh"
+    strip_builder_reasoning: true
+    output_schema: "schemas/verdict.schema.json"
+    goal_gate: true
+    tasks:
+      - skill: "review-principles"
+        role: "principles_reviewer_fast"
+      - skill: "review-skeptic"
+        role: "adversarial_reviewer"
+    on_challenge:
+      retry_target: "graduate_weeds"
+      max_retries: 2
+
+  - id: "emit_gardening_pr"
+    kind: "safe_output"
+    capabilities:
+      create_pull_request:
+        max: 1
+        draft: false
+        labels: ["trellis:gardening", "trellis:retro"]
+    attach_artifacts:
+      - ".trellis/tmp/retro-summary.md"
+      - ".trellis/postmortems/"

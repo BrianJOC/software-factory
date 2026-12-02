@@ -34,6 +34,11 @@ var allowedInternalImports = map[string]map[string]bool{
 		"internal/schema":    true,
 		"internal/gitdiff":   true,
 	},
+	"internal/retro": {
+		"internal/yamlparse": true,
+		"internal/schema":    true,
+		"internal/gitdiff":   true,
+	},
 	"cmd/validate-factory": {
 		"internal/factory": true,
 	},
@@ -44,7 +49,11 @@ var allowedInternalImports = map[string]map[string]bool{
 		"internal/garden": true,
 	},
 	"cmd/trellis-run": {
+		".":               true,
 		"internal/runner": true,
+	},
+	"cmd/trellis-retro": {
+		"internal/retro": true,
 	},
 }
 
@@ -85,6 +94,13 @@ func TestGoPackageLayerBoundaries(t *testing.T) {
 			}
 			for _, imp := range fileAST.Imports {
 				impPath := strings.Trim(imp.Path.Value, `"`)
+				rootModule := strings.TrimSuffix(modulePrefix, "/")
+				if impPath == rootModule {
+					if !allowed["."] {
+						t.Errorf("layer violation: %s (%s) cannot import root module %q; see constraints.md#1-go-package-layering", relDir, filepath.Base(path), rootModule)
+					}
+					continue
+				}
 				if !strings.HasPrefix(impPath, modulePrefix) {
 					if strings.Contains(impPath, ".") {
 						t.Errorf("%s imports third-party package %q; zero external dependencies allowed (see constraints.md#1-go-package-layering)", path, impPath)

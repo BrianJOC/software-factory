@@ -2,8 +2,10 @@ package runner
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -11,12 +13,21 @@ import (
 	"github.com/BrianJOC/software-factory/internal/yamlparse"
 )
 
+var defaultEmbeddedFS fs.FS
+
+// SetDefaultEmbeddedFS registers a fallback embedded FS containing .trellis/recipes/*.recipe.yaml
+// and .trellis/model-routing.yaml for target repos that do not vendor factory recipes locally.
+func SetDefaultEmbeddedFS(fsys fs.FS) {
+	defaultEmbeddedFS = fsys
+}
+
 // RunOptions controls trellis-run execution.
 type RunOptions struct {
 	RepoDir     string
 	RecipePath  string
 	RunID       string
 	Mode        string
+	Fresh       bool
 	SopsEnvFile string
 	Executor    Executor
 }
@@ -39,7 +50,15 @@ func Start(opts RunOptions) (PhaseState, error) {
 	if err != nil {
 		return PhaseState{}, err
 	}
-	rec, err := loadRecipe(absRepo, opts.RecipePath)
+	recipePath := normalizeRecipePath(opts.RecipePath)
+	if recipePath == "" {
+		resolved, rerr := resolveRecipeFromHandoff(absRepo)
+		if rerr != nil {
+			return PhaseState{}, rerr
+		}
+		recipePath = resolved
+	}
+	rec, err := loadRecipe(absRepo, recipePath)
 	if err != nil {
 		return PhaseState{}, err
 	}
@@ -56,13 +75,14 @@ func Start(opts RunOptions) (PhaseState, error) {
 		SchemaVersion:     "1.0.0",
 		RunID:             runID,
 		RecipeID:          rec.RecipeID,
-		RecipePath:        opts.RecipePath,
+		RecipePath:        recipePath,
 		Mode:              opts.Mode,
 		CurrentStageIndex: 0,
 		CurrentStageID:    firstStageID,
 		Status:            StatusPending,
 		HeadCommitSHA:     gitdiff.ResolveCommitSHA(absRepo, "HEAD"),
 		Approvals:         map[string]ApprovalRecord{},
+		StageCompletions:  map[string]string{},
 		RetryCounts:       map[string]int{},
 		CompletedStages:   []string{},
 		TicketStates:      map[string]string{},
@@ -72,6 +92,11 @@ func Start(opts RunOptions) (PhaseState, error) {
 	}
 	if _, err := AppendAudit(absRepo, runID, "RUN_STARTED", firstStageID, fmt.Sprintf("recipe=%s mode=%s", rec.RecipeID, opts.Mode)); err != nil {
 		return PhaseState{}, err
+	}
+	if !opts.Fresh && opts.Mode == ModeInteractive {
+		if err := fastForwardPreExistingStages(absRepo, rec, &st); err != nil {
+			return PhaseState{}, err
+		}
 	}
 	return Resume(RunOptions{
 		RepoDir:     absRepo,
@@ -507,11 +532,21 @@ func findStageIndex(stages []map[string]any, id string) int {
 }
 
 func loadRecipe(repoDir, recipePath string) (parsedRecipe, error) {
-	full := recipePath
+	norm := normalizeRecipePath(recipePath)
+	full := norm
 	if !filepath.IsAbs(full) {
-		full = filepath.Join(repoDir, recipePath)
+		full = filepath.Join(repoDir, norm)
 	}
 	raw, err := os.ReadFile(full)
+	if err != nil {
+		if os.IsNotExist(err) && defaultEmbeddedFS != nil && !filepath.IsAbs(norm) {
+			embedPath := strings.TrimPrefix(filepath.ToSlash(norm), "./")
+			if eraw, eerr := fs.ReadFile(defaultEmbeddedFS, embedPath); eerr == nil {
+				raw = eraw
+				err = nil
+			}
+		}
+	}
 	if err != nil {
 		return parsedRecipe{}, fmt.Errorf("read recipe %s: %w", full, err)
 	}
@@ -543,6 +578,14 @@ func loadModelRouting(repoDir string) (map[string]RoleConfig, error) {
 	path := filepath.Join(repoDir, ".trellis", "model-routing.yaml")
 	raw, err := os.ReadFile(path)
 	if err != nil {
+		if os.IsNotExist(err) && defaultEmbeddedFS != nil {
+			if eraw, eerr := fs.ReadFile(defaultEmbeddedFS, ".trellis/model-routing.yaml"); eerr == nil {
+				raw = eraw
+				err = nil
+			}
+		}
+	}
+	if err != nil {
 		return nil, fmt.Errorf("read model-routing.yaml: %w", err)
 	}
 	val, err := yamlparse.Parse(string(raw))
@@ -569,30 +612,143 @@ func loadModelRouting(repoDir string) (map[string]RoleConfig, error) {
 	return out, nil
 }
 
-func discoverHandoffSpecHash(repoDir string) string {
+func normalizeRecipePath(p string) string {
+	s := strings.TrimSpace(p)
+	if s == "" {
+		return ""
+	}
+	if !strings.Contains(s, "/") && !strings.HasSuffix(s, ".yaml") && !strings.HasSuffix(s, ".yml") {
+		return ".trellis/recipes/" + s + ".recipe.yaml"
+	}
+	return s
+}
+
+func loadLatestHandoff(repoDir string) (map[string]any, string, error) {
 	dir := filepath.Join(repoDir, ".trellis", "handoffs")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return ""
+		return nil, "", err
 	}
+	var names []string
 	for _, e := range entries {
-		if e.IsDir() || strings.HasPrefix(e.Name(), ".") || !strings.HasSuffix(e.Name(), ".yaml") {
+		if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
-		if err != nil {
-			continue
+		if strings.HasSuffix(e.Name(), ".yaml") || strings.HasSuffix(e.Name(), ".yml") {
+			names = append(names, e.Name())
 		}
-		val, err := yamlparse.Parse(string(raw))
-		if err != nil {
-			continue
+	}
+	if len(names) == 0 {
+		return nil, "", os.ErrNotExist
+	}
+	sort.Strings(names)
+	// Prefer handoff.yaml if present, else newest lexicographically
+	chosen := names[len(names)-1]
+	for _, n := range names {
+		if n == "handoff.yaml" {
+			chosen = n
+			break
 		}
-		if m, ok := val.(map[string]any); ok {
-			if spec, ok := m["specification"].(map[string]any); ok {
-				if h, ok := spec["spec_hash"].(string); ok && h != "" {
-					return h
+	}
+	full := filepath.Join(dir, chosen)
+	raw, err := os.ReadFile(full)
+	if err != nil {
+		return nil, "", err
+	}
+	val, err := yamlparse.Parse(string(raw))
+	if err != nil {
+		return nil, "", fmt.Errorf("parse handoff %s: %w", full, err)
+	}
+	m, ok := val.(map[string]any)
+	if !ok {
+		return nil, "", fmt.Errorf("handoff %s root must be a mapping", full)
+	}
+	return m, full, nil
+}
+
+func resolveRecipeFromHandoff(repoDir string) (string, error) {
+	m, path, err := loadLatestHandoff(repoDir)
+	if err != nil {
+		return "", fmt.Errorf("no --recipe provided and no handoff found in .trellis/handoffs/ (%v); run /grill-and-size first or pass --recipe <name-or-path>", err)
+	}
+	if hc, ok := m["handoff_contract"].(map[string]any); ok {
+		if nextRec, ok := hc["next_recipe"].(string); ok && strings.TrimSpace(nextRec) != "" {
+			return normalizeRecipePath(nextRec), nil
+		}
+	}
+	if es, ok := m["effort_sizing"].(map[string]any); ok {
+		if tier, ok := es["tier"].(string); ok && strings.TrimSpace(tier) != "" {
+			return normalizeRecipePath(tier), nil
+		}
+	}
+	return "", fmt.Errorf("handoff %s missing handoff_contract.next_recipe and effort_sizing.tier; pass --recipe explicitly", path)
+}
+
+func fastForwardPreExistingStages(repoDir string, rec parsedRecipe, st *PhaseState) error {
+	handoffMap, handoffPath, handoffErr := loadLatestHandoff(repoDir)
+	advanced := false
+	now := time.Now().UTC().Format(time.RFC3339)
+
+	for st.CurrentStageIndex < len(rec.Stages) {
+		stage := rec.Stages[st.CurrentStageIndex]
+		kind, _ := stage["kind"].(string)
+		if kind != "agent_skill" {
+			break
+		}
+		stageID, _ := stage["id"].(string)
+		skillName, _ := stage["skill"].(string)
+		reason := ""
+
+		switch skillName {
+		case "grill-and-size":
+			if handoffErr == nil && handoffPath != "" {
+				reason = "pre-existing handoff " + filepath.Base(handoffPath)
+			}
+		case "draft-spec":
+			if handoffErr == nil {
+				if spec, ok := handoffMap["specification"].(map[string]any); ok {
+					sp, _ := spec["spec_path"].(string)
+					sh, _ := spec["spec_hash"].(string)
+					if sp != "" && sh != "" {
+						if _, err := os.Stat(filepath.Join(repoDir, filepath.FromSlash(sp))); err == nil {
+							reason = fmt.Sprintf("pre-existing spec %s (%s)", sp, sh)
+						}
+					}
 				}
 			}
+		}
+		if reason == "" {
+			break
+		}
+
+		st.CompletedStages = append(st.CompletedStages, stageID)
+		st.StageCompletions[stageID] = now
+		st.CurrentStageIndex++
+		if st.CurrentStageIndex < len(rec.Stages) {
+			st.CurrentStageID, _ = rec.Stages[st.CurrentStageIndex]["id"].(string)
+		} else {
+			st.CurrentStageID = ""
+		}
+		advanced = true
+		if _, err := AppendAudit(repoDir, st.RunID, "PRE_EXISTING_ARTIFACT", stageID, reason); err != nil {
+			return err
+		}
+	}
+
+	if advanced {
+		return SaveState(repoDir, *st)
+	}
+	return nil
+}
+
+func discoverHandoffSpecHash(repoDir string) string {
+	m, _, err := loadLatestHandoff(repoDir)
+	if err != nil {
+		return ""
+	}
+	if spec, ok := m["specification"].(map[string]any); ok {
+		if h, ok := spec["spec_hash"].(string); ok && h != "" {
+			return h
 		}
 	}
 	return ""

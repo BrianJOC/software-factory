@@ -254,6 +254,7 @@ func TestInteractiveModeUsesCompleteStageAndBlocksOnHITL(t *testing.T) {
 		RecipePath: ".trellis/recipes/tier-3-heavy.recipe.yaml",
 		RunID:      "interactive-1",
 		Mode:       runner.ModeInteractive,
+		Fresh:      true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -312,5 +313,70 @@ func TestBackendCommandAdapters(t *testing.T) {
 		if spec.Binary != tc.wantBin || !strings.Contains(strings.Join(spec.Args, " "), tc.wantArg) {
 			t.Errorf("backend %s got %+v, want binary=%s arg containing %q", tc.backend, spec, tc.wantBin, tc.wantArg)
 		}
+	}
+}
+
+func TestAutoResolveEmbeddedRecipeAndFastForwardArtifacts(t *testing.T) {
+	// Target repo with ZERO .trellis/recipes/ and ZERO .trellis/model-routing.yaml
+	tmp := t.TempDir()
+	handoff := `schema_version: "1.0.0"
+handoff_id: "HND-2026-0099"
+effort_sizing:
+  tier: "tier-2-standard"
+specification:
+  spec_path: "docs/specs/spec.md"
+  spec_hash: "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+handoff_contract:
+  next_recipe: ".trellis/recipes/tier-2-standard.recipe.yaml"
+`
+	if err := os.MkdirAll(filepath.Join(tmp, ".trellis/handoffs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(tmp, "docs/specs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, ".trellis/handoffs/handoff.yaml"), []byte(handoff), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "docs/specs/spec.md"), []byte("# Approved Spec\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Bare Start (empty RecipePath) auto-resolves tier-2-standard from embedded FS
+	// AND fast-forwards past intake + spec_authoring straight to spec_approval_gate!
+	st, err := runner.Start(runner.RunOptions{
+		RepoDir: tmp,
+		RunID:   "auto-1",
+		Mode:    runner.ModeInteractive,
+	})
+	if err != nil {
+		t.Fatalf("bare Start failed: %v", err)
+	}
+	if st.RecipeID != "tier-2-standard" {
+		t.Fatalf("expected auto-resolved recipe tier-2-standard, got %q", st.RecipeID)
+	}
+	if st.Status != runner.StatusWaitingHITL || st.CurrentStageID != "spec_approval_gate" {
+		t.Fatalf("expected fast-forward directly to spec_approval_gate, got status=%s stage=%s completed=%v",
+			st.Status, st.CurrentStageID, st.CompletedStages)
+	}
+	if len(st.CompletedStages) != 2 || st.CompletedStages[0] != "intake" || st.CompletedStages[1] != "spec_authoring" {
+		t.Fatalf("expected intake & spec_authoring fast-forwarded, got %v", st.CompletedStages)
+	}
+
+	// Verify audit chain stays cryptographically valid across PRE_EXISTING_ARTIFACT entries
+	if _, err := runner.VerifyAuditChain(tmp, "auto-1"); err != nil {
+		t.Fatalf("audit chain invalid after fast-forward: %v", err)
+	}
+
+	// Short recipe name also resolves from embedded FS without full path
+	st2, err := runner.Start(runner.RunOptions{
+		RepoDir:    tmp,
+		RecipePath: "infra-change",
+		RunID:      "short-1",
+		Mode:       runner.ModeInteractive,
+		Fresh:      true,
+	})
+	if err != nil || st2.RecipeID != "infra-change" || st2.CurrentStageID != "intake" {
+		t.Fatalf("expected short recipe infra-change fresh start at intake, got %+v err=%v", st2, err)
 	}
 }

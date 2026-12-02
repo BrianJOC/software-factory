@@ -3,8 +3,8 @@
 ## 1. Go Package Layering (Enforced by `internal/arch_test.go`)
 - **Zero external dependencies:** `go.mod` must remain pure Go stdlib (`CGO_ENABLED=0` static binaries).
 - **Leaves (`internal/yamlparse`, `internal/schema`, `internal/gitdiff`):** May import Go stdlib only. Never import sibling leaves, domain packages, or `cmd/`.
-- **Domains (`internal/factory`, `internal/gate`, `internal/garden`, `internal/runner`):** May import Go stdlib and allowed leaves only (`factory -> yamlparse, schema`; `gate|garden|runner -> yamlparse, schema, gitdiff`). Never import each other or `cmd/`.
-- **Entrypoints (`cmd/validate-factory`, `cmd/verify-gate`, `cmd/garden-init`, `cmd/trellis-run`):** Flag parsing, I/O wiring, and exit codes only; business logic belongs in `internal/`.
+- **Domains (`internal/factory`, `internal/gate`, `internal/garden`, `internal/runner`, `internal/retro`):** May import Go stdlib and allowed leaves only (`factory -> yamlparse, schema`; `gate|garden|runner|retro -> yamlparse, schema, gitdiff`). Never import each other or `cmd/`.
+- **Entrypoints (`cmd/validate-factory`, `cmd/verify-gate`, `cmd/garden-init`, `cmd/trellis-run`, `cmd/trellis-retro`):** Flag parsing, I/O wiring, and exit codes only; business logic belongs in `internal/`.
 
 ## 2. Canonical Skill Invariants (Enforced by `bin/validate-factory`)
 - **Strict 6-field frontmatter:** Only `name`, `description`, `license`, `compatibility`, `metadata`, `allowed-tools`. Zero vendor keys (`context`, `model`, `effort`, `disable-model-invocation`, `agent`, `hooks`, `paths`, `background`).

@@ -1,6 +1,6 @@
 # Software Factory
 
-A runtime-agnostic, composable software factory built on passive [`agentskills.io`](https://agentskills.io) skills, four zero-dependency Go verification CLIs (`CGO_ENABLED=0`), and declarative Human-in-the-Loop (HITL) recipes.
+A runtime-agnostic, composable software factory built on passive [`agentskills.io`](https://agentskills.io) skills, five zero-dependency Go verification & workflow CLIs (`CGO_ENABLED=0`), and declarative Human-in-the-Loop (HITL) recipes.
 
 Designed to enforce safety and quality through **deterministic, out-of-band mechanical gates** rather than long prose prompts—spanning application repositories, hardened Linux hosts, and hybrid App + Infrastructure-as-Code (IaC) monorepos.
 
@@ -11,7 +11,7 @@ Designed to enforce safety and quality through **deterministic, out-of-band mech
 - **Mechanical boundaries over prose:** Verification (`diff-integrity`, `blast-radius`, `decision-coverage`, `secret-guard`, `plan-guard`, `redact`) and recipe state transitions (`trellis-run`) live in pure Go stdlib binaries—never in agent self-grading.
 - **Model A by default (zero extra API keys):** Drive recipes interactively inside your existing agent runtime (Antigravity, Claude Code, Codex, Hermes, Gemini CLI) using `/run-recipe` with native parallel subagents, while `trellis-run` owns `phase-state.json`, hash-chained `audit.jsonl`, `spec_hash` freezing, and hard HITL stops. Headless `--mode exec` remains available for CI.
 - **Graduated rigor (`mvp` → `maintained` → `critical`):** Quick one-off MVPs get a `< 10 min` Day-1 Safe Floor via `.trellis/garden.yaml` and ratchet up cleanly into full production hardening without rewrites.
-- **Portable passive skills:** Exactly 12 canonical skills strictly conforming to the 6-field `agentskills.io` frontmatter (`SKILL.md < 200` lines, lazy-loaded `references/` and `assets/`, zero hardcoded runtime names).
+- **Portable passive skills:** 14 canonical skills strictly conforming to the 6-field `agentskills.io` frontmatter (`SKILL.md < 200` lines, lazy-loaded `references/` and `assets/`, zero hardcoded runtime names; explicit-only skills guarded with `agents/openai.yaml`).
 
 ```mermaid
 flowchart LR
@@ -41,7 +41,7 @@ flowchart LR
 
 ## Quickstart
 
-### 1. Install the 4 Static Go CLIs
+### 1. Install the 5 Static Go CLIs
 
 From GitHub (requires Go):
 ```bash
@@ -78,15 +78,17 @@ garden-init audit --target /path/to/repo
 
 Then run **`/tend-garden`** inside your agent to craft a concise `< 80`-line `AGENTS.md`, `constraints.md`, `feature-map.md`, and a shrink-only boundary ratchet (`garden-init ratchet --tool <name> --violations <n> --tighten`).
 
-### 4. Run a Declarative Recipe
+### 4. Run a Feature Workflow (Natural Flow)
 
-Invoke **`/run-recipe`** inside your agent and point it at a recipe in `.trellis/recipes/` (for example, `tier-2-standard.recipe.yaml` or `infra-change.recipe.yaml`). Your host agent loops on `trellis-run next`, fans out parallel subagents for unblocked `AFK` tickets and review councils, records agent completions via `trellis-run complete-stage`, and pauses for explicit human `trellis-run approve` at every HITL gate.
+1. Run **`/grill-and-size`** (writes `.trellis/handoffs/handoff.yaml` with the selected tier) and **`/draft-spec`** (for Tier 2/3).
+2. Review and approve the spec, then simply run **`/run-recipe`** (no arguments needed): `trellis-run` auto-detects the tier from `.trellis/handoffs/`, loads built-in embedded recipes (overridable by repo-local `.trellis/recipes/`), fast-forwards past already-completed intake/spec stages, spawns parallel isolated subagents for unblocked `AFK` slices and review councils, and stops only at human HITL gates.
+3. After PR reviews, say *"log this for the retro"* (or invoke **`/add-to-retro`**) and periodically run **`/run-retro`** to sweep accumulated observations, verdicts, git churn, and retiring rules.
 
 ---
 
-## The 4 Deterministic Go CLIs
+## The 5 Deterministic Go CLIs
 
-All four binaries compile with `CGO_ENABLED=0` and zero third-party Go modules.
+All five binaries compile with `CGO_ENABLED=0` and zero third-party Go modules.
 
 | Binary | Purpose | Key Subcommands |
 | :--- | :--- | :--- |
@@ -94,6 +96,7 @@ All four binaries compile with `CGO_ENABLED=0` and zero third-party Go modules.
 | `verify-gate` | Out-of-band verification gates emitting SHA-256 signed JSON receipts (`0` VERIFIED, `1` FAIL, `2` INCONCLUSIVE) | `diff-integrity`, `blast-radius`, `decision-coverage`, `secret-guard`, `redact`, `plan-guard` |
 | `garden-init` | Non-destructive repo onboarding, depth-2 multi-stack readiness auditing, SHA-pinned skill sync, and shrink-only ratchets | `init`, `audit [--maturity ...]`, `sync`, `ratchet`, `promote` |
 | `trellis-run` | Deterministic recipe state machine with hash-chained `audit.jsonl`, `spec_hash` freeze checks, and hard HITL guards | `start`, `status`, `next`, `complete-stage`, `approve`, `resume`, `verify-audit` |
+| `trellis-retro` | Post-PR observation capture, 4-stream deterministic retro digest (observations, verdicts/runs, git churn/reverts, retirement scorecards), and lifecycle resolution | `capture`, `list`, `resolve`, `digest` |
 
 ---
 
@@ -107,13 +110,13 @@ All four binaries compile with `CGO_ENABLED=0` and zero third-party Go modules.
 
 ---
 
-## Canonical Skills (12) & Recipes (6)
+## Canonical Skills (14) & Recipes (7)
 
 **Skills (`skills/`):**
 - **Intake & Planning:** `grill-and-size`, `draft-spec`, `slice-tickets`
 - **Execution & Verification:** `implement-slice`, `verify-runtime`, `run-recipe`
 - **Adversarial Review (Read-Only, Fresh Context):** `review-skeptic`, `review-principles`, `review-north-star`
-- **Gardening & Learning:** `tend-garden`, `run-postmortem`, `weed-to-rule`
+- **Gardening & Learning:** `tend-garden`, `add-to-retro`, `run-retro`, `run-postmortem`, `weed-to-rule`
 
 **Recipes (`.trellis/recipes/`):**
 - `tier-1-direct.recipe.yaml` — Low-risk, two-way-door atomic fix
@@ -121,7 +124,8 @@ All four binaries compile with `CGO_ENABLED=0` and zero third-party Go modules.
 - `tier-3-heavy.recipe.yaml` — One-way-door architecture/security change with ADR, HITL DAG, and 3-persona council
 - `infra-change.recipe.yaml` — Two-stage IaC workflow (zero-secret sandbox → `diff-integrity` + `secret-guard` + `plan-guard` → HITL apply approval → post-apply smoke verify)
 - `garden-onboarding.recipe.yaml` — Guided repository audit, scaffolding, and boundary ratcheting
-- `postmortem-gardening.recipe.yaml` — Incident forensics and deterministic rule graduation
+- `retro-weeding.recipe.yaml` — Periodic 4-stream batch retrospective, human weeding selection, and parallel per-weed rule graduation
+- `postmortem-gardening.recipe.yaml` — Single-incident forensics and deterministic rule graduation
 
 ---
 

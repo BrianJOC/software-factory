@@ -70,6 +70,7 @@ func InitGarden(targetDir string, opts InitOptions) (InitResult, error) {
 		".trellis/tickets",
 		".trellis/verdicts",
 		".trellis/postmortems",
+		".trellis/observations",
 	}
 	for _, relDir := range trellisDirs {
 		keepPath := filepath.Join(absTarget, filepath.FromSlash(relDir), ".gitkeep")

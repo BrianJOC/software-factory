@@ -6,8 +6,13 @@ import (
 	"fmt"
 	"os"
 
+	softwarefactory "github.com/BrianJOC/software-factory"
 	"github.com/BrianJOC/software-factory/internal/runner"
 )
+
+func init() {
+	runner.SetDefaultEmbeddedFS(softwarefactory.EmbeddedTrellisFS)
+}
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -25,15 +30,12 @@ func run(args []string) int {
 	case "start":
 		fs := flag.NewFlagSet("start", flag.ContinueOnError)
 		repo := fs.String("repo", ".", "repository root path")
-		recipe := fs.String("recipe", "", "path to .trellis/recipes/*.recipe.yaml")
+		recipe := fs.String("recipe", "", "optional recipe name or path (defaults to handoff_contract.next_recipe from .trellis/handoffs/)")
 		runID := fs.String("run-id", "", "optional run identifier")
 		mode := fs.String("mode", runner.ModeInteractive, "execution mode: interactive | dry-run | exec")
+		fresh := fs.Bool("fresh", false, "disable automatic fast-forwarding past pre-existing handoff/spec artifacts")
 		sopsEnv := fs.String("sops-env", "", "optional encrypted secrets file for safe_output")
 		if err := fs.Parse(rest); err != nil {
-			return 2
-		}
-		if *recipe == "" {
-			fmt.Fprintln(os.Stderr, "start requires --recipe <path>")
 			return 2
 		}
 		st, err := runner.Start(runner.RunOptions{
@@ -41,6 +43,7 @@ func run(args []string) int {
 			RecipePath:  *recipe,
 			RunID:       *runID,
 			Mode:        *mode,
+			Fresh:       *fresh,
 			SopsEnvFile: *sopsEnv,
 		})
 		writeJSON(st)

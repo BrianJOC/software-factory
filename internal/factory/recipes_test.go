@@ -28,6 +28,8 @@ func TestAllRecipesAndRoutingPassStrictValidation(t *testing.T) {
 		"review-principles",
 		"review-north-star",
 		"run-recipe",
+		"run-retro",
+		"add-to-retro",
 	}
 
 	res := factory.Validate(factory.Options{
@@ -66,7 +68,7 @@ func TestAllRecipesAndRoutingPassStrictValidation(t *testing.T) {
 	}
 	allRecipesText := combined.String()
 	for _, skill := range allSkills {
-		if skill == "run-recipe" {
+		if skill == "run-recipe" || skill == "add-to-retro" {
 			continue
 		}
 		if !strings.Contains(allRecipesText, `"`+skill+`"`) {

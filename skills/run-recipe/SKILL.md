@@ -21,7 +21,8 @@ Execute any `.trellis/recipes/*.recipe.yaml` workflow interactively inside your 
 ## Procedure
 
 1. **Start or attach to a run.**
-   - New run: `trellis-run start --repo . --recipe <recipe_path> --run-id <id> --mode interactive`
+   - New run (auto-detecting recipe from `.trellis/handoffs/` and fast-forwarding past pre-existing `handoff.yaml` / `spec.md`): `trellis-run start --repo . --mode interactive`
+   - Explicit recipe name or path (optional): `trellis-run start --repo . --recipe <name-or-path> --mode interactive` (pass `--fresh` only if re-running intake from scratch)
    - Existing run: skip `start` and query the active stage directly.
 2. **Loop on `trellis-run next --repo . --run <id>`.** Follow the exact `action` returned in JSON (see [driver-loop.md](references/driver-loop.md)):
    - **`run_skill`:** Load the named skill in `skills[0]` and execute it using the requested `subagent_isolation` (`shared_interactive` in the active session; `fresh_subagent` or `fresh_subagent_strip_builder_reasoning` in a fresh subagent). When done, run `complete_command` (`trellis-run complete-stage`) followed by `resume_command` (`trellis-run resume`).

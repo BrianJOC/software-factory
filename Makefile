@@ -11,6 +11,7 @@ build:
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/verify-gate ./cmd/verify-gate
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/garden-init ./cmd/garden-init
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/trellis-run ./cmd/trellis-run
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/trellis-retro ./cmd/trellis-retro
 
 build-linux-amd64:
 	@mkdir -p dist
@@ -18,6 +19,7 @@ build-linux-amd64:
 	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/verify-gate-linux-amd64 ./cmd/verify-gate
 	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/garden-init-linux-amd64 ./cmd/garden-init
 	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/trellis-run-linux-amd64 ./cmd/trellis-run
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/trellis-retro-linux-amd64 ./cmd/trellis-retro
 
 build-linux-arm64:
 	@mkdir -p dist
@@ -25,10 +27,11 @@ build-linux-arm64:
 	GOOS=linux GOARCH=arm64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/verify-gate-linux-arm64 ./cmd/verify-gate
 	GOOS=linux GOARCH=arm64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/garden-init-linux-arm64 ./cmd/garden-init
 	GOOS=linux GOARCH=arm64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/trellis-run-linux-arm64 ./cmd/trellis-run
+	GOOS=linux GOARCH=arm64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/trellis-retro-linux-arm64 ./cmd/trellis-retro
 
 install: build
 	@mkdir -p "$(PREFIX)"
-	cp dist/validate-factory dist/verify-gate dist/garden-init dist/trellis-run "$(PREFIX)/"
+	cp dist/validate-factory dist/verify-gate dist/garden-init dist/trellis-run dist/trellis-retro "$(PREFIX)/"
 	@echo "Installed factory CLIs to $(PREFIX)"
 
 vet:
