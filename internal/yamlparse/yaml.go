@@ -58,6 +58,10 @@ func Parse(input string) (any, error) {
 			text:   strings.TrimSpace(cleaned),
 		})
 	}
+	entries, err := stripDocumentMarkers(entries)
+	if err != nil {
+		return nil, err
+	}
 	if len(entries) == 0 {
 		return map[string]any{}, nil
 	}
@@ -71,6 +75,53 @@ func Parse(input string) (any, error) {
 		return nil, fmt.Errorf("line %d: unexpected trailing content %q", e.lineNo, e.text)
 	}
 	return val, nil
+}
+
+func stripDocumentMarkers(entries []lineEntry) ([]lineEntry, error) {
+	if len(entries) == 0 {
+		return entries, nil
+	}
+	if entries[0].indent == 0 {
+		if entries[0].text == "---" {
+			entries = entries[1:]
+		} else if hasMarkerPrefix(entries[0].text, "---") {
+			return nil, fmt.Errorf("line %d: YAML document start marker '---' must appear on its own line", entries[0].lineNo)
+		}
+	}
+	endIdx := -1
+	for i, e := range entries {
+		if e.indent != 0 {
+			continue
+		}
+		if e.text == "---" || hasMarkerPrefix(e.text, "---") {
+			return nil, fmt.Errorf("line %d: multi-document YAML streams are not supported (unexpected '---')", e.lineNo)
+		}
+		if hasMarkerPrefix(e.text, "...") {
+			return nil, fmt.Errorf("line %d: unexpected content after YAML document end marker '...'", e.lineNo)
+		}
+		if e.text == "..." {
+			if i < len(entries)-1 {
+				next := entries[i+1]
+				if next.indent == 0 && (next.text == "---" || hasMarkerPrefix(next.text, "---")) {
+					return nil, fmt.Errorf("line %d: multi-document YAML streams are not supported (unexpected '---' after '...')", next.lineNo)
+				}
+				return nil, fmt.Errorf("line %d: unexpected content after YAML document end marker '...': %q", next.lineNo, next.text)
+			}
+			endIdx = i
+		}
+	}
+	if endIdx != -1 {
+		entries = entries[:endIdx]
+	}
+	return entries, nil
+}
+
+func hasMarkerPrefix(text, marker string) bool {
+	if !strings.HasPrefix(text, marker) || len(text) <= len(marker) {
+		return false
+	}
+	next := text[len(marker)]
+	return next == ' ' || next == '\t'
 }
 
 type parser struct {

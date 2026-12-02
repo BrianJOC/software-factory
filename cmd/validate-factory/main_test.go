@@ -135,6 +135,148 @@ func TestValidateFactoryRejectsViolations(t *testing.T) {
 	})
 }
 
+func seedMinimalBundle(t *testing.T) string {
+	t.Helper()
+	tmp := seedMinimalFactory(t)
+	if err := os.Remove(filepath.Join(tmp, "AGENTS.md")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(tmp, "VERSION"), "v0.1.0\n")
+	writeFile(t, filepath.Join(tmp, "plugin.json"), `{"name": "software-factory", "version": "0.1.0"}`+"\n")
+	writeFile(t, filepath.Join(tmp, "skills/implement-slice/SKILL.md"), `---
+name: implement-slice
+description: Executes one atomic vertical-slice ticket. Use when implementing a scoped ticket.
+license: FSL-1.1-ALv2
+compatibility: Isolated git worktree
+metadata:
+  version: "1.0.0"
+  category: "execution"
+allowed-tools: Read Write Edit Bash
+---
+# Implement Slice
+`)
+	writeFile(t, filepath.Join(tmp, "skills/review-principles/SKILL.md"), `---
+name: review-principles
+description: Audits diffs against repository constraints. Use for code-quality review.
+license: FSL-1.1-ALv2
+compatibility: Read-only git workspace
+metadata:
+  version: "1.0.0"
+  category: "review"
+allowed-tools: Read Grep Glob
+---
+# Review Principles
+`)
+	writeFile(t, filepath.Join(tmp, ".trellis/model-routing.yaml"), `---
+schema_version: "1.0.0"
+approved_backends: ["codex-cli", "claude-code"]
+roles:
+  slice_implementer_frontier:
+    backend: "codex-cli"
+    model_family: "openai-gpt"
+    model: "gpt-5"
+    reasoning_effort: "high"
+    verification_cadence: "final-gate"
+  adversarial_reviewer:
+    backend: "claude-code"
+    model_family: "anthropic-claude"
+    model: "claude-sonnet-4"
+    reasoning_effort: "high"
+    verification_cadence: "single-pass"
+...
+`)
+	writeFile(t, filepath.Join(tmp, ".trellis/recipes/tier-1-direct.recipe.yaml"), `---
+schema_version: "1.0.0"
+recipe_id: "tier-1-direct"
+tier: 1
+door_type: "two-way"
+stop_before_implementation: false
+description: "Fast single-pass recipe."
+sandbox:
+  provider: "docker-microvm"
+  network_egress: "deny"
+  secrets_mounted: false
+  git_worktree: true
+stages:
+  - id: "build"
+    kind: "agent_skill"
+    skill: "implement-slice"
+    role: "slice_implementer_frontier"
+  - id: "review"
+    kind: "agent_skill"
+    skill: "review-principles"
+    role: "adversarial_reviewer"
+...
+`)
+	return tmp
+}
+
+func TestValidateFactoryRepoModeRequiresAgentsMDEvenWithVersion(t *testing.T) {
+	tmp := seedMinimalBundle(t)
+	res := factory.Validate(factory.Options{Root: tmp, Strict: true})
+	if res.OK(true) || !containsError(res.Errors, "AGENTS.md:") {
+		t.Fatalf("expected repo mode to fail closed on missing AGENTS.md even when VERSION exists, got: %v", res.Errors)
+	}
+	if code := run([]string{"--root", tmp, "--strict"}); code != 1 {
+		t.Fatalf("expected CLI repo mode exit 1 on missing AGENTS.md, got %d", code)
+	}
+}
+
+func TestValidateFactoryBundleMode(t *testing.T) {
+	t.Run("passes without AGENTS.md when VERSION is valid", func(t *testing.T) {
+		tmp := seedMinimalBundle(t)
+		res := factory.Validate(factory.Options{Root: tmp, Strict: true, Bundle: true})
+		if !res.OK(true) {
+			t.Fatalf("expected bundle mode to pass without AGENTS.md, got errors=%v warnings=%v", res.Errors, res.Warnings)
+		}
+		if code := run([]string{"--root", tmp, "--bundle", "--strict"}); code != 0 {
+			t.Fatalf("expected CLI --bundle --strict exit 0, got %d", code)
+		}
+	})
+
+	t.Run("fails when VERSION is missing", func(t *testing.T) {
+		tmp := seedMinimalBundle(t)
+		if err := os.Remove(filepath.Join(tmp, "VERSION")); err != nil {
+			t.Fatal(err)
+		}
+		res := factory.Validate(factory.Options{Root: tmp, Strict: true, Bundle: true})
+		if res.OK(true) || !containsError(res.Errors, "VERSION:") {
+			t.Fatalf("expected VERSION missing error, got: %v", res.Errors)
+		}
+		if code := run([]string{"--root", tmp, "--bundle", "--strict"}); code != 1 {
+			t.Fatalf("expected CLI --bundle exit 1 when VERSION missing, got %d", code)
+		}
+	})
+
+	t.Run("fails when VERSION is empty or whitespace", func(t *testing.T) {
+		for _, content := range []string{"", "   \n\t\n"} {
+			tmp := seedMinimalBundle(t)
+			writeFile(t, filepath.Join(tmp, "VERSION"), content)
+			res := factory.Validate(factory.Options{Root: tmp, Strict: true, Bundle: true})
+			if res.OK(true) || !containsError(res.Errors, "VERSION:") {
+				t.Fatalf("expected VERSION empty error for %q, got: %v", content, res.Errors)
+			}
+			if code := run([]string{"--root", tmp, "--bundle", "--strict"}); code != 1 {
+				t.Fatalf("expected CLI --bundle exit 1 for empty VERSION %q, got %d", content, code)
+			}
+		}
+	})
+
+	t.Run("passes with --bundle --strict --check-recipes", func(t *testing.T) {
+		tmp := seedMinimalBundle(t)
+		res := factory.Validate(factory.Options{Root: tmp, Strict: true, Bundle: true, CheckRecipes: true})
+		if !res.OK(true) {
+			t.Fatalf("expected bundle mode with recipes to pass, got errors=%v warnings=%v", res.Errors, res.Warnings)
+		}
+		if len(res.RecipesChecked) != 1 {
+			t.Fatalf("expected 1 recipe checked, got %v", res.RecipesChecked)
+		}
+		if code := run([]string{"--root", tmp, "--bundle", "--strict", "--check-recipes"}); code != 0 {
+			t.Fatalf("expected CLI --bundle --strict --check-recipes exit 0, got %d", code)
+		}
+	})
+}
+
 func containsError(errs []string, substr string) bool {
 	for _, e := range errs {
 		if strings.Contains(e, substr) {

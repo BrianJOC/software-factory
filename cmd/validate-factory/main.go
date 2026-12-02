@@ -20,6 +20,7 @@ func run(args []string) int {
 	strict := fs.Bool("strict", false, "treat warnings as errors")
 	requireSkills := fs.String("require-skills", "", "comma-separated list of skill names that must exist")
 	checkRecipes := fs.Bool("check-recipes", false, "validate .trellis/model-routing.yaml and .trellis/recipes/*.recipe.yaml")
+	bundle := fs.Bool("bundle", false, "validate an installed release bundle (requires VERSION instead of AGENTS.md)")
 	jsonOut := fs.Bool("json", false, "emit machine-readable JSON output")
 
 	if err := fs.Parse(args); err != nil {
@@ -40,6 +41,7 @@ func run(args []string) int {
 		Strict:        *strict,
 		RequireSkills: req,
 		CheckRecipes:  *checkRecipes,
+		Bundle:        *bundle,
 	})
 
 	if *jsonOut {

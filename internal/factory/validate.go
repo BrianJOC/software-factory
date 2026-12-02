@@ -74,6 +74,7 @@ type Options struct {
 	Strict        bool
 	RequireSkills []string
 	CheckRecipes  bool
+	Bundle        bool
 }
 
 // Result reports validation findings.
@@ -105,7 +106,11 @@ func Validate(opts Options) Result {
 	}
 
 	validators := validateSchemas(root, opts.CheckRecipes, &res)
-	validateAgentsMD(root, &res)
+	if opts.Bundle {
+		validateBundleVersion(root, &res)
+	} else {
+		validateAgentsMD(root, &res)
+	}
 	foundSkills := validateSkills(root, &res)
 	for _, req := range opts.RequireSkills {
 		req = strings.TrimSpace(req)
@@ -179,6 +184,18 @@ func validateAgentsMD(root string, res *Result) {
 	lines := countLines(string(data))
 	if lines >= MaxAgentsMDLines {
 		res.Errors = append(res.Errors, fmt.Sprintf("AGENTS.md has %d lines; must be strictly < %d lines", lines, MaxAgentsMDLines))
+	}
+}
+
+func validateBundleVersion(root string, res *Result) {
+	path := filepath.Join(root, "VERSION")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		res.Errors = append(res.Errors, fmt.Sprintf("VERSION: %v", err))
+		return
+	}
+	if strings.TrimSpace(string(data)) == "" {
+		res.Errors = append(res.Errors, "VERSION: file must not be empty")
 	}
 }
 
