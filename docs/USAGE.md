@@ -7,7 +7,17 @@
 make install   # installs validate-factory, verify-gate, garden-init, trellis-run, trellis-retro into /opt/homebrew/bin (if writable) or ~/bin
 ```
 
-### Any Other Machine / CI (once pushed to GitHub)
+### Hardened Linux Hosts / CI (GitHub Release Tarball — Zero Go Toolchain)
+Tagged releases (`v*`) publish self-contained `software-factory-<ver>-<os>-<arch>.tar.gz` bundles (`linux/amd64`, `linux/arm64`, `darwin/arm64`, `darwin/amd64`) containing all 5 static Go binaries (`bin/`), `skills/`, `schemas/`, `.trellis/` recipes, and plugin manifests, plus `SHA256SUMS.txt`:
+```bash
+curl -fsSLO "https://github.com/BrianJOC/software-factory/releases/download/v0.1.0/software-factory-v0.1.0-linux-amd64.tar.gz"
+curl -fsSLO "https://github.com/BrianJOC/software-factory/releases/download/v0.1.0/SHA256SUMS.txt"
+sha256sum --ignore-missing -c SHA256SUMS.txt
+mkdir -p /opt/software-factory
+tar -C /opt/software-factory --strip-components=1 -xzf software-factory-v0.1.0-linux-amd64.tar.gz
+```
+
+### Any Other Machine (via Go)
 ```bash
 go install github.com/BrianJOC/software-factory/cmd/...@latest
 ```

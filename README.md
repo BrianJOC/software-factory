@@ -41,9 +41,17 @@ flowchart LR
 
 ## Quickstart
 
-### 1. Install the 5 Static Go CLIs
+### 1. Install the 5 Static Go CLIs & Skills
 
-From GitHub (requires Go):
+From a GitHub Release tarball (zero Go toolchain required; includes `bin/`, `skills/`, `schemas/`, and plugin manifests, plus `SHA256SUMS.txt`):
+```bash
+# Example for Linux amd64 (also published for linux-arm64, darwin-arm64, darwin-amd64)
+curl -fsSLO "https://github.com/BrianJOC/software-factory/releases/download/v0.1.0/software-factory-v0.1.0-linux-amd64.tar.gz"
+curl -fsSLO "https://github.com/BrianJOC/software-factory/releases/download/v0.1.0/SHA256SUMS.txt"
+sha256sum --ignore-missing -c SHA256SUMS.txt
+```
+
+Or via `go install`:
 ```bash
 go install github.com/BrianJOC/software-factory/cmd/...@latest
 ```
@@ -136,7 +144,7 @@ This repository dogfoods its own guardrails (Hermit-pinned Go toolchain, strict 
 ```bash
 make check                                      # CGO_ENABLED=0 builds, go vet, all tests, validate-factory --strict --check-recipes
 ./bin/garden-init audit --target .              # Verify factory repo readiness (100% READY)
-make build-linux-amd64                          # Cross-compile static Linux binaries for hardened hosts / CI
+make release-bundle VERSION=v0.1.0              # Build linux/{amd64,arm64} & darwin/{amd64,arm64} tarballs + SHA256SUMS.txt
 ```
 
 - [docs/USAGE.md](docs/USAGE.md) — Multi-runtime installation, Hermes read-only setup, Model A workflow, and IaC gates

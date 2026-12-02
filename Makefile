@@ -1,4 +1,4 @@
-.PHONY: build build-linux-amd64 build-linux-arm64 install vet test validate check fmt clean
+.PHONY: build build-linux-amd64 build-linux-arm64 release-bundle install vet test validate check fmt clean
 
 GO := ./bin/go
 LDFLAGS := -s -w
@@ -28,6 +28,9 @@ build-linux-arm64:
 	GOOS=linux GOARCH=arm64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/garden-init-linux-arm64 ./cmd/garden-init
 	GOOS=linux GOARCH=arm64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/trellis-run-linux-arm64 ./cmd/trellis-run
 	GOOS=linux GOARCH=arm64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/trellis-retro-linux-arm64 ./cmd/trellis-retro
+
+release-bundle:
+	./scripts/package-release.sh "$(VERSION)"
 
 install: build
 	@mkdir -p "$(PREFIX)"
