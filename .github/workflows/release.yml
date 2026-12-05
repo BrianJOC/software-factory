@@ -45,3 +45,70 @@ jobs:
             --title "$GITHUB_REF_NAME" \
             --generate-notes \
             "${PRERELEASE_FLAG[@]}"
+
+  publish-hermit:
+    needs: release
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: hermit-packages-publish
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      # actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Update Hermit package manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" != *-* ]] || { echo "Skipping Hermit manifest publish for prerelease tag: $GITHUB_REF_NAME"; exit 0; }
+
+          HERMIT_DIR="$(mktemp -d)"
+          HERMIT_CHECK_ENV="$(mktemp -d)"
+          SUMS_DIR="$(mktemp -d)"
+          trap 'rm -rf "$HERMIT_DIR" "$HERMIT_CHECK_ENV" "$SUMS_DIR"' EXIT
+
+          gh release download "$GITHUB_REF_NAME" \
+            --pattern SHA256SUMS.txt \
+            --dir "$SUMS_DIR"
+
+          git -C "$HERMIT_DIR" init -q -b hermit-packages
+          git -C "$HERMIT_DIR" remote add origin "${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}.git"
+          git -C "$HERMIT_DIR" config --local credential.helper ""
+          git -C "$HERMIT_DIR" config --local --add credential.helper '!f() { [ "$1" = get ] && printf "username=x-access-token\npassword=%s\n" "$GITHUB_TOKEN"; true; }; f'
+          git -C "$HERMIT_DIR" config --local user.name "github-actions[bot]"
+          git -C "$HERMIT_DIR" config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          ls_status=0
+          git -C "$HERMIT_DIR" ls-remote --exit-code origin refs/heads/hermit-packages >/dev/null || ls_status=$?
+          if [[ "$ls_status" -eq 0 ]]; then
+            git -C "$HERMIT_DIR" fetch --depth=1 origin refs/heads/hermit-packages:refs/remotes/origin/hermit-packages
+            git -C "$HERMIT_DIR" checkout -B hermit-packages refs/remotes/origin/hermit-packages
+          elif [[ "$ls_status" -ne 2 ]]; then
+            echo "Failed to query origin/hermit-packages (git ls-remote exited $ls_status)" >&2
+            exit 1
+          fi
+
+          ./bin/go run ./scripts/hermit-manifest \
+            --version "$GITHUB_REF_NAME" \
+            --checksums "$SUMS_DIR/SHA256SUMS.txt" \
+            --manifest "$HERMIT_DIR/software-factory.hcl" \
+            --out "$HERMIT_DIR/software-factory.hcl" \
+            --repo "$GITHUB_REPOSITORY"
+
+          env -u HERMIT_ENV -u HERMIT_BIN ./bin/hermit --no-self-update manifest validate "file://${HERMIT_DIR}"
+          env -u HERMIT_ENV -u HERMIT_BIN ./bin/hermit --no-self-update init --sources "file://${HERMIT_DIR}" "$HERMIT_CHECK_ENV"
+          (cd "$HERMIT_CHECK_ENV" && env -u HERMIT_BIN HERMIT_ENV="$HERMIT_CHECK_ENV" ./bin/hermit --no-self-update info software-factory)
+
+          git -C "$HERMIT_DIR" add -- software-factory.hcl
+          if git -C "$HERMIT_DIR" diff --cached --quiet -- software-factory.hcl; then
+            echo "No changes to software-factory.hcl for $GITHUB_REF_NAME; skipping push."
+            exit 0
+          fi
+
+          git -C "$HERMIT_DIR" commit -m "chore(hermit): publish software-factory ${GITHUB_REF_NAME}"
+          git -C "$HERMIT_DIR" push origin HEAD:refs/heads/hermit-packages

@@ -1,4 +1,4 @@
-.PHONY: build build-linux-amd64 build-linux-arm64 release-bundle install vet test validate check fmt clean
+.PHONY: build build-linux-amd64 build-linux-arm64 release-bundle hermit-manifest install vet test validate check fmt clean
 
 GO := ./bin/go
 LDFLAGS := -s -w
@@ -32,6 +32,12 @@ build-linux-arm64:
 release-bundle:
 	./scripts/package-release.sh "$(VERSION)"
 
+CHECKSUMS ?= dist/release/SHA256SUMS.txt
+OUT ?= dist/release/software-factory.hcl
+
+hermit-manifest:
+	$(GO) run ./scripts/hermit-manifest --version "$(VERSION)" --checksums "$(CHECKSUMS)" $(if $(MANIFEST),--manifest "$(MANIFEST)") --out "$(OUT)" $(if $(REPO),--repo "$(REPO)")
+
 install: build
 	@mkdir -p "$(PREFIX)"
 	cp dist/validate-factory dist/verify-gate dist/garden-init dist/trellis-run dist/trellis-retro "$(PREFIX)/"
@@ -49,7 +55,7 @@ validate: build
 check: build vet test validate
 
 fmt:
-	./bin/gofmt -w cmd internal
+	./bin/gofmt -w cmd internal scripts
 
 clean:
 	rm -rf dist

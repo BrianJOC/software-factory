@@ -2,6 +2,24 @@
 
 ## 1. Install the 5 Deterministic Go CLIs
 
+### Via Hermit (Per-Repo Version-Pinned — Zero Go Toolchain)
+Add the orphan `hermit-packages` branch source alongside the default Cash App source in your repository's `bin/hermit.hcl`:
+```hcl
+sources = [
+  "https://github.com/cashapp/hermit-packages.git",
+  "https://github.com/BrianJOC/software-factory.git#hermit-packages",
+]
+```
+Install and verify:
+```bash
+hermit install software-factory
+hermit test software-factory
+```
+Installing `software-factory` via Hermit:
+- Verifies release tarball SHA-256 checksums automatically (stable releases `v0.1.1+`; prerelease tags are excluded).
+- Exposes all 5 static CLIs (`validate-factory`, `verify-gate`, `garden-init`, `trellis-run`, `trellis-retro`) on `PATH` when the Hermit environment is active.
+- Exports `$SOFTWARE_FACTORY_ROOT` pointing to the unpacked release bundle for version-pinned access to canonical skills (`$SOFTWARE_FACTORY_ROOT/skills`), schemas (`$SOFTWARE_FACTORY_ROOT/schemas`), and plugin manifests.
+
 ### Local Workstation (from this clone)
 ```bash
 make install   # installs validate-factory, verify-gate, garden-init, trellis-run, trellis-retro into /opt/homebrew/bin (if writable) or ~/bin

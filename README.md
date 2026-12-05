@@ -43,7 +43,23 @@ flowchart LR
 
 ### 1. Install the 5 Static Go CLIs & Skills
 
-From a GitHub Release tarball (zero Go toolchain required; includes `bin/`, `skills/`, `schemas/`, and plugin manifests, plus `SHA256SUMS.txt`):
+Via [Hermit](https://cashapp.github.io/hermit/) (recommended for version-pinned, SHA-256-verified per-repo toolchains — zero Go toolchain required):
+
+Add the package source to `bin/hermit.hcl`:
+```hcl
+sources = [
+  "https://github.com/cashapp/hermit-packages.git",
+  "https://github.com/BrianJOC/software-factory.git#hermit-packages",
+]
+```
+Install and verify:
+```bash
+hermit install software-factory
+hermit test software-factory
+```
+This exposes all 5 static CLIs (`validate-factory`, `verify-gate`, `garden-init`, `trellis-run`, `trellis-retro`) in `bin/` and sets `$SOFTWARE_FACTORY_ROOT` so you can reference version-pinned skills (`$SOFTWARE_FACTORY_ROOT/skills`) and schemas (`$SOFTWARE_FACTORY_ROOT/schemas`).
+
+Or from a GitHub Release tarball (zero Go toolchain required; includes `bin/`, `skills/`, `schemas/`, and plugin manifests, plus `SHA256SUMS.txt`):
 ```bash
 # Example for Linux amd64 (also published for linux-arm64, darwin-arm64, darwin-amd64)
 curl -fsSLO "https://github.com/BrianJOC/software-factory/releases/download/v0.1.0/software-factory-v0.1.0-linux-amd64.tar.gz"
