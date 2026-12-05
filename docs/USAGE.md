@@ -3,11 +3,11 @@
 ## 1. Install the 5 Deterministic Go CLIs
 
 ### Via Hermit (Per-Repo Version-Pinned — Zero Go Toolchain)
-Add the orphan `hermit-packages` branch source alongside the default Cash App source in your repository's `bin/hermit.hcl`:
+Add the `BrianJOC/hermit-packages` source alongside the default Cash App source in your repository's `bin/hermit.hcl`:
 ```hcl
 sources = [
   "https://github.com/cashapp/hermit-packages.git",
-  "https://github.com/BrianJOC/software-factory.git#hermit-packages",
+  "https://github.com/BrianJOC/hermit-packages.git",
 ]
 ```
 Install and verify:

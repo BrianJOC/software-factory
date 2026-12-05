@@ -54,42 +54,57 @@ jobs:
       group: hermit-packages-publish
       cancel-in-progress: false
     permissions:
-      contents: write
+      contents: read
     steps:
       # actions/checkout@v4.2.2
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
-      - name: Update Hermit package manifest
+      - name: Update Hermit package manifest in BrianJOC/hermit-packages
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HERMIT_PACKAGES_DEPLOY_KEY: ${{ secrets.HERMIT_PACKAGES_DEPLOY_KEY }}
+          HERMIT_PACKAGES_REPO: BrianJOC/hermit-packages
         run: |
           set -euo pipefail
           [[ "$GITHUB_REF_NAME" != *-* ]] || { echo "Skipping Hermit manifest publish for prerelease tag: $GITHUB_REF_NAME"; exit 0; }
+          if [[ -z "${HERMIT_PACKAGES_DEPLOY_KEY:-}" ]]; then
+            echo "Missing HERMIT_PACKAGES_DEPLOY_KEY secret for ${HERMIT_PACKAGES_REPO}" >&2
+            exit 1
+          fi
 
           HERMIT_DIR="$(mktemp -d)"
           HERMIT_CHECK_ENV="$(mktemp -d)"
           SUMS_DIR="$(mktemp -d)"
-          trap 'rm -rf "$HERMIT_DIR" "$HERMIT_CHECK_ENV" "$SUMS_DIR"' EXIT
+          SSH_DIR="$(mktemp -d)"
+          trap 'rm -rf "$HERMIT_DIR" "$HERMIT_CHECK_ENV" "$SUMS_DIR" "$SSH_DIR"' EXIT
+
+          chmod 0700 "$SSH_DIR"
+          (
+            umask 077
+            printf '%s\n' "$HERMIT_PACKAGES_DEPLOY_KEY" > "$SSH_DIR/id_ed25519"
+            # GitHub official Ed25519 host key (SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU)
+            printf '%s\n' 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$SSH_DIR/known_hosts"
+          )
+          unset HERMIT_PACKAGES_DEPLOY_KEY
+          export SSH_DIR
+          export GIT_SSH_COMMAND='ssh -F /dev/null -i "$SSH_DIR/id_ed25519" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null -o HostKeyAlgorithms=ssh-ed25519 -o "UserKnownHostsFile=\"$SSH_DIR/known_hosts\""'
 
           gh release download "$GITHUB_REF_NAME" \
             --pattern SHA256SUMS.txt \
             --dir "$SUMS_DIR"
 
-          git -C "$HERMIT_DIR" init -q -b hermit-packages
-          git -C "$HERMIT_DIR" remote add origin "${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}.git"
-          git -C "$HERMIT_DIR" config --local credential.helper ""
-          git -C "$HERMIT_DIR" config --local --add credential.helper '!f() { [ "$1" = get ] && printf "username=x-access-token\npassword=%s\n" "$GITHUB_TOKEN"; true; }; f'
+          git -C "$HERMIT_DIR" init -q -b main
+          git -C "$HERMIT_DIR" remote add origin "git@github.com:${HERMIT_PACKAGES_REPO}.git"
           git -C "$HERMIT_DIR" config --local user.name "github-actions[bot]"
           git -C "$HERMIT_DIR" config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           ls_status=0
-          git -C "$HERMIT_DIR" ls-remote --exit-code origin refs/heads/hermit-packages >/dev/null || ls_status=$?
+          git -C "$HERMIT_DIR" ls-remote --exit-code origin refs/heads/main >/dev/null || ls_status=$?
           if [[ "$ls_status" -eq 0 ]]; then
-            git -C "$HERMIT_DIR" fetch --depth=1 origin refs/heads/hermit-packages:refs/remotes/origin/hermit-packages
-            git -C "$HERMIT_DIR" checkout -B hermit-packages refs/remotes/origin/hermit-packages
+            git -C "$HERMIT_DIR" fetch --depth=1 origin refs/heads/main:refs/remotes/origin/main
+            git -C "$HERMIT_DIR" checkout -B main refs/remotes/origin/main
           elif [[ "$ls_status" -ne 2 ]]; then
-            echo "Failed to query origin/hermit-packages (git ls-remote exited $ls_status)" >&2
+            echo "Failed to query ${HERMIT_PACKAGES_REPO} main branch (git ls-remote exited $ls_status)" >&2
             exit 1
           fi
 
@@ -111,4 +126,4 @@ jobs:
           fi
 
           git -C "$HERMIT_DIR" commit -m "chore(hermit): publish software-factory ${GITHUB_REF_NAME}"
-          git -C "$HERMIT_DIR" push origin HEAD:refs/heads/hermit-packages
+          git -C "$HERMIT_DIR" push origin HEAD:refs/heads/main

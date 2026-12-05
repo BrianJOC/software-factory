@@ -49,7 +49,7 @@ Add the package source to `bin/hermit.hcl`:
 ```hcl
 sources = [
   "https://github.com/cashapp/hermit-packages.git",
-  "https://github.com/BrianJOC/software-factory.git#hermit-packages",
+  "https://github.com/BrianJOC/hermit-packages.git",
 ]
 ```
 Install and verify:
