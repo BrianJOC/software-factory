@@ -155,6 +155,34 @@ func run(args []string) int {
 			RepoDir:       *repo,
 		})
 
+	case "assumption-graph":
+		fs := flag.NewFlagSet("assumption-graph", flag.ContinueOnError)
+		repo := fs.String("repo", ".", "repository root for resolving --dirs, validating code_refs, and resolving git HEAD")
+		dirs := fs.String("dirs", "docs", "comma-separated directories to walk recursively for *.md assumption nodes")
+		schemas := fs.String("schemas", "schemas", "path to schemas directory containing assumption-node.schema.json")
+		requireNodes := fs.Bool("require-nodes", false, "fail closed (INCONCLUSIVE exit 2) if zero graph nodes are discovered")
+		strictSuperseded := fs.Bool("strict-superseded", false, "fail (exit 1) when active nodes depend directly or transitively on superseded nodes")
+		warnOrphans := fs.Bool("warn-orphans", false, "report non-blocking orphan active requirements in details.orphan_requirements")
+		out := fs.String("out", "", "optional path to write JSON receipt")
+		if err := fs.Parse(rest); err != nil {
+			return gate.ExitInconclusive
+		}
+		var dirList []string
+		for _, part := range strings.Split(*dirs, ",") {
+			if s := strings.TrimSpace(part); s != "" {
+				dirList = append(dirList, s)
+			}
+		}
+		outPath = *out
+		receipt = gate.CheckAssumptionGraph(gate.AssumptionGraphOptions{
+			RepoDir:          *repo,
+			Dirs:             dirList,
+			SchemaDir:        *schemas,
+			RequireNodes:     *requireNodes,
+			StrictSuperseded: *strictSuperseded,
+			WarnOrphans:      *warnOrphans,
+		})
+
 	default:
 		fmt.Fprintf(os.Stderr, "unknown subcommand %q\n", sub)
 		printUsage()
@@ -175,5 +203,5 @@ func run(args []string) int {
 }
 
 func printUsage() {
-	fmt.Fprintln(os.Stderr, "Usage: verify-gate <diff-integrity|blast-radius|decision-coverage|secret-guard|redact|plan-guard> [flags]")
+	fmt.Fprintln(os.Stderr, "Usage: verify-gate <diff-integrity|blast-radius|decision-coverage|secret-guard|redact|plan-guard|assumption-graph> [flags]")
 }

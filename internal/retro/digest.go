@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -82,20 +83,30 @@ type WeedCluster struct {
 	Summaries      []string `json:"summaries,omitempty"`
 }
 
-// RetroDigest aggregates all 4 deterministic evidence streams for batch retro triage.
+// InvalidatedAssumption captures an invalidated assumption-graph node discovered under docs/.
+type InvalidatedAssumption struct {
+	ID            string   `json:"id"`
+	Type          string   `json:"type,omitempty"`
+	Path          string   `json:"path"`
+	InvalidatedBy string   `json:"invalidated_by,omitempty"`
+	CodeRefs      []string `json:"code_refs,omitempty"`
+}
+
+// RetroDigest aggregates all deterministic evidence streams for batch retro triage.
 type RetroDigest struct {
-	SchemaVersion     string            `json:"schema_version"`
-	GeneratedAt       string            `json:"generated_at"`
-	TargetPath        string            `json:"target_path"`
-	Window            string            `json:"window"`
-	OpenObservations  []Observation     `json:"open_observations"`
-	WatchObservations []Observation     `json:"watching_observations"`
-	VerdictSignals    []VerdictSignal   `json:"verdict_signals"`
-	RunAuditSignals   []RunAuditSignal  `json:"run_audit_signals"`
-	GitSignals        []GitCommitSignal `json:"git_signals"`
-	HighChurnFiles    []FileChurn       `json:"high_churn_files"`
-	RetirementAlerts  []RetirementAlert `json:"retirement_alerts"`
-	CandidateClusters []WeedCluster     `json:"candidate_clusters"`
+	SchemaVersion          string                  `json:"schema_version"`
+	GeneratedAt            string                  `json:"generated_at"`
+	TargetPath             string                  `json:"target_path"`
+	Window                 string                  `json:"window"`
+	OpenObservations       []Observation           `json:"open_observations"`
+	WatchObservations      []Observation           `json:"watching_observations"`
+	VerdictSignals         []VerdictSignal         `json:"verdict_signals"`
+	RunAuditSignals        []RunAuditSignal        `json:"run_audit_signals"`
+	GitSignals             []GitCommitSignal       `json:"git_signals"`
+	HighChurnFiles         []FileChurn             `json:"high_churn_files"`
+	RetirementAlerts       []RetirementAlert       `json:"retirement_alerts"`
+	InvalidatedAssumptions []InvalidatedAssumption `json:"invalidated_assumptions"`
+	CandidateClusters      []WeedCluster           `json:"candidate_clusters"`
 }
 
 // BuildRetroDigest scans observations, verdicts/runs, git history, and postmortem scorecards.
@@ -132,21 +143,23 @@ func BuildRetroDigest(targetDir string, opts DigestOptions) (RetroDigest, error)
 	runSigs := collectRunAuditSignals(absTarget)
 	gitSigs, churn := collectGitSignals(absTarget, since, churnMin)
 	retireAlerts := collectRetirementAlerts(absTarget)
+	invalidatedAssumptions := collectInvalidatedAssumptions(absTarget)
 	clusters := buildClusters(openObs, watchObs, verdictSigs, churn)
 
 	return RetroDigest{
-		SchemaVersion:     "1.0.0",
-		GeneratedAt:       time.Now().UTC().Format(time.RFC3339),
-		TargetPath:        absTarget,
-		Window:            since,
-		OpenObservations:  openObs,
-		WatchObservations: watchObs,
-		VerdictSignals:    verdictSigs,
-		RunAuditSignals:   runSigs,
-		GitSignals:        gitSigs,
-		HighChurnFiles:    churn,
-		RetirementAlerts:  retireAlerts,
-		CandidateClusters: clusters,
+		SchemaVersion:          "1.0.0",
+		GeneratedAt:            time.Now().UTC().Format(time.RFC3339),
+		TargetPath:             absTarget,
+		Window:                 since,
+		OpenObservations:       openObs,
+		WatchObservations:      watchObs,
+		VerdictSignals:         verdictSigs,
+		RunAuditSignals:        runSigs,
+		GitSignals:             gitSigs,
+		HighChurnFiles:         churn,
+		RetirementAlerts:       retireAlerts,
+		InvalidatedAssumptions: invalidatedAssumptions,
+		CandidateClusters:      clusters,
 	}, nil
 }
 
@@ -433,6 +446,93 @@ func collectRetirementAlerts(root string) []RetirementAlert {
 	}
 	sort.Slice(alerts, func(i, j int) bool { return alerts[i].PostmortemID < alerts[j].PostmortemID })
 	return alerts
+}
+
+func collectInvalidatedAssumptions(root string) []InvalidatedAssumption {
+	out := []InvalidatedAssumption{}
+	docsDir := filepath.Join(root, "docs")
+	info, err := os.Stat(docsDir)
+	if err != nil || !info.IsDir() {
+		return out
+	}
+	_ = filepath.WalkDir(docsDir, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if path != docsDir && strings.HasPrefix(d.Name(), ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(d.Name(), ".md") {
+			return nil
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+		fm, _, hasFM, err := yamlparse.SplitFrontmatter(string(raw))
+		if err != nil || !hasFM {
+			return nil
+		}
+		parsed, err := yamlparse.Parse(fm)
+		if err != nil {
+			return nil
+		}
+		doc, ok := parsed.(map[string]any)
+		if !ok {
+			return nil
+		}
+		id := strings.TrimSpace(asString(doc["id"]))
+		status := strings.TrimSpace(asString(doc["status"]))
+		if id == "" || status != "invalidated" {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return nil
+		}
+		out = append(out, InvalidatedAssumption{
+			ID:            id,
+			Type:          strings.TrimSpace(asString(doc["type"])),
+			Path:          filepath.ToSlash(rel),
+			InvalidatedBy: strings.TrimSpace(asString(doc["invalidated_by"])),
+			CodeRefs:      asStringSlice(doc["code_refs"]),
+		})
+		return nil
+	})
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].ID != out[j].ID {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].Path < out[j].Path
+	})
+	return out
+}
+
+func asString(v any) string {
+	s, _ := v.(string)
+	return s
+}
+
+func asStringSlice(v any) []string {
+	raw, ok := v.([]any)
+	if !ok || len(raw) == 0 {
+		return nil
+	}
+	var out []string
+	for _, item := range raw {
+		if s, ok := item.(string); ok {
+			if trimmed := strings.TrimSpace(s); trimmed != "" {
+				out = append(out, trimmed)
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func buildClusters(openObs, watchObs []Observation, verdicts []VerdictSignal, churn []FileChurn) []WeedCluster {

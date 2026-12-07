@@ -57,8 +57,16 @@
         "lost_subagent_handoff",
         "hallucinated_api",
         "plan_drift",
-        "tool_permission"
+        "tool_permission",
+        "falsified_assumption"
       ]
+    },
+    "invalidated_assumptions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^ASSUMP-[A-Za-z0-9-]+$"
+      }
     },
     "pyramid_routing": {
       "type": "object",

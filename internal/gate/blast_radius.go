@@ -27,6 +27,12 @@ type BlastRadiusDetails struct {
 // CheckBlastRadius verifies that changedFiles stay within a ticket's scope.write_allowlist
 // and (optionally) respect handoff.yaml forbidden_paths and max_files_per_slice.
 func CheckBlastRadius(ticketPath, handoffPath, schemaDir string, changedFiles []string, baseSHA, headSHA string) Receipt {
+	return checkBlastRadiusWithForbidden(ticketPath, handoffPath, schemaDir, changedFiles, nil, baseSHA, headSHA)
+}
+
+// checkBlastRadiusWithForbidden verifies that changedFiles stay within a ticket's scope.write_allowlist
+// while enforcing both handoff.yaml forbidden_paths and extraForbiddenGlobs (e.g. .trellis/garden.yaml).
+func checkBlastRadiusWithForbidden(ticketPath, handoffPath, schemaDir string, changedFiles, extraForbiddenGlobs []string, baseSHA, headSHA string) Receipt {
 	ticketMap, err := loadTicketMap(ticketPath, schemaDir)
 	if err != nil {
 		return inconclusiveReceipt("blast-radius", baseSHA, headSHA, err.Error())
@@ -53,6 +59,11 @@ func CheckBlastRadius(ticketPath, handoffPath, schemaDir string, changedFiles []
 					maxFiles = int(mf)
 				}
 			}
+		}
+	}
+	for _, g := range extraForbiddenGlobs {
+		if s := strings.TrimSpace(g); s != "" {
+			forbiddenPaths = append(forbiddenPaths, s)
 		}
 	}
 

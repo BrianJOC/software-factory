@@ -51,6 +51,7 @@ test:
 
 validate: build
 	./dist/validate-factory --strict --check-recipes
+	./dist/verify-gate assumption-graph --repo . --dirs docs --schemas schemas --require-nodes
 
 check: build vet test validate
 

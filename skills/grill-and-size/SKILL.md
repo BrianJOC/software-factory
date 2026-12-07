@@ -31,11 +31,13 @@ Convert an ambiguous engineering request into a machine-validated intake handoff
    - `raw_answer`: requester's unedited decision.
    - `normalized_constraint`: single testable requirement derived from the answer.
    - `verification_ref`: planned test path, contract check, or verification command.
-5. **Define the Blast-Radius Budget.** List explicit `allowed_paths`, `forbidden_paths`, and `max_files_per_slice` to bound downstream edits.
-6. **Emit the Handoff Artifact.** Populate [handoff-template.yaml](assets/handoff-template.yaml) conforming to `schemas/handoff.schema.json`.
+5. **Separate empirical assumptions (`ASSUMP-xxx`) from decisions (`DEC-xxx`).** Keep human engineering choices in `DEC-xxx`. Only when the design depends on a falsifiable empirical claim about an external system, toolchain, latency, or API whose falsification would invalidate downstream specs or ADRs, record a load-bearing `ASSUMP-xxx` candidate (Anti-Weed Rule #1: never create speculative `ASSUMP-xxx` entries).
+6. **Define the Blast-Radius Budget.** List explicit `allowed_paths`, `forbidden_paths`, and `max_files_per_slice` to bound downstream edits.
+7. **Emit the Handoff Artifact.** Populate [handoff-template.yaml](assets/handoff-template.yaml) conforming to `schemas/handoff.schema.json`.
 
 ## Hard Boundaries
 
 - **Stop before implementation:** Set `handoff_contract.stop_before_implementation: true` for all `tier-2-standard` and `tier-3-heavy` handoffs. Never modify production code, tests, or migrations during intake.
 - **No silent compression:** Preserve negative requirements ("never return 503", "no raw SQL") verbatim in `decision_ledger`.
 - **Single-source truth:** Record unresolved questions explicitly as blockers rather than guessing defaults on one-way doors.
+- **Anti-Weed Rule #1:** Never conflate design choices (`DEC-xxx`) with empirical facts (`ASSUMP-xxx`), and never manufacture speculative `ASSUMP-xxx` entries without a genuine load-bearing dependency.
