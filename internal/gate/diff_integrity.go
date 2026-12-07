@@ -121,12 +121,12 @@ func CheckDiffIntegrity(diffText, baseSHA, headSHA string) Receipt {
 	var policyFiles []string
 
 	for _, f := range files {
-		isTest := isTestFile(f.Path)
 		isPolicy := isPolicyOrLinterConfig(f.Path)
-		if isTest {
-			testFiles = append(testFiles, f.Path)
-		} else if isPolicy {
+		isTest := isTestFile(f.Path)
+		if isPolicy {
 			policyFiles = append(policyFiles, f.Path)
+		} else if isTest {
+			testFiles = append(testFiles, f.Path)
 		} else if f.Path != "" {
 			hasProdChanges = true
 		}
@@ -397,14 +397,34 @@ func isTestFile(p string) bool {
 }
 
 func isPolicyOrLinterConfig(p string) bool {
-	norm := strings.ToLower(filepath.ToSlash(p))
+	norm := strings.ToLower(filepath.ToSlash(strings.TrimSpace(p)))
+	for strings.HasPrefix(norm, "./") {
+		norm = strings.TrimPrefix(norm, "./")
+	}
+	if norm == "" {
+		return false
+	}
 	base := filepath.Base(norm)
 	switch base {
 	case ".ansible-lint", ".yamllint", ".yamllint.yml", ".trivyignore", ".squawk.toml",
-		".tflint.hcl", ".checkov.yaml", ".checkov.yml", ".hadolint.yaml", ".golangci.yml", ".golangci.yaml":
+		".tflint.hcl", ".checkov.yaml", ".checkov.yml", ".hadolint.yaml", ".golangci.yml", ".golangci.yaml",
+		"tach.toml":
+		return true
+	}
+	if strings.HasPrefix(base, ".dependency-cruiser.") {
 		return true
 	}
 	if strings.HasSuffix(base, ".rego") && !strings.HasSuffix(base, "_test.rego") {
+		return true
+	}
+	switch norm {
+	case "codeowners", ".github/codeowners", ".trellis/garden.yaml", "constraints.md", "internal/arch_test.go":
+		return true
+	}
+	if gitdiff.MatchGlob(".github/workflows/*.yml", norm) || gitdiff.MatchGlob(".github/workflows/*.yaml", norm) {
+		return true
+	}
+	if strings.HasPrefix(norm, ".semgrep/") || strings.HasPrefix(norm, "specs/invariants/") {
 		return true
 	}
 	return false

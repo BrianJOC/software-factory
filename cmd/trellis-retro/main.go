@@ -145,15 +145,19 @@ func run(args []string) int {
 			writeJSON(d)
 			return 0
 		}
-		fmt.Printf("trellis-retro digest (window=%s): open_obs=%d watching=%d verdicts=%d run_signals=%d git_signals=%d high_churn=%d retirement_alerts=%d clusters=%d\n",
+		fmt.Printf("trellis-retro digest (window=%s): open_obs=%d watching=%d verdicts=%d run_signals=%d git_signals=%d high_churn=%d retirement_alerts=%d invalidated_assumptions=%d clusters=%d\n",
 			d.Window, len(d.OpenObservations), len(d.WatchObservations), len(d.VerdictSignals),
-			len(d.RunAuditSignals), len(d.GitSignals), len(d.HighChurnFiles), len(d.RetirementAlerts), len(d.CandidateClusters))
+			len(d.RunAuditSignals), len(d.GitSignals), len(d.HighChurnFiles), len(d.RetirementAlerts),
+			len(d.InvalidatedAssumptions), len(d.CandidateClusters))
 		for _, c := range d.CandidateClusters {
 			fmt.Printf("  - %s (signals=%d, scope=%s) obs=%v verdicts=%v\n",
 				c.ClusterKey, c.SignalCount, c.ScopeHint, c.ObservationIDs, c.VerdictRefs)
 		}
 		for _, a := range d.RetirementAlerts {
 			fmt.Printf("  ! RETIRE/ESCALATE %s (%s): %s\n", a.PostmortemID, a.TargetLayer, a.Reason)
+		}
+		for _, inv := range d.InvalidatedAssumptions {
+			fmt.Printf("  ! INVALIDATED %s (%s): invalidated_by=%s\n", inv.ID, inv.Path, inv.InvalidatedBy)
 		}
 		return 0
 

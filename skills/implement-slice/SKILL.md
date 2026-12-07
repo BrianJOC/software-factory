@@ -20,7 +20,7 @@ Deliver one atomic vertical-slice ticket with test-first discipline inside an is
 ## Procedure
 
 1. **Validate preconditions.** Read the ticket (`.trellis/tickets/<id>.md`), `constraints.md`, and `scope.write_allowlist`. If `execution_mode` is `HITL` and no human approval is attached, stop immediately.
-2. **Red — write a failing test first.** Add or extend a deterministic test covering the ticket's `acceptance_criteria` and `decision_ids`, and observe it fail on the unmodified code (red-on-old proof).
+2. **Red — write a failing test first.** Add or extend a deterministic test covering the ticket's `acceptance_criteria` and `decision_ids`, and observe it fail on the unmodified code (red-on-old proof). Alongside example-based TDD, recommend property-based testing (generative fuzz or property checks run directly against production code) as the default verification layer for pure logic, parsers, numeric math, serialization, and local invariants.
 3. **Green — implement minimal code within `write_allowlist`.** Write the smallest clean change that satisfies the test and architectural constraints. Never edit files outside `scope.write_allowlist`.
 4. **Refactor cleanly.** Remove duplication while keeping tests green. Do not add inline excuse comments justifying hacks or suppressed checks.
 5. **Run deterministic verification gates.** Execute every command in `verification_commands`, plus `verify-gate diff-integrity` and `verify-gate blast-radius --ticket <ticket_path>`.

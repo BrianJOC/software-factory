@@ -35,11 +35,15 @@ func CheckDiffIntegrityFromInputs(repoDir, baseRef, headRef, diffFile string) Re
 
 // CheckBlastRadiusFromInputs resolves changed files from explicit list or git diff and runs Certance G5.
 func CheckBlastRadiusFromInputs(repoDir, ticketPath, handoffPath, schemaDir, baseRef, headRef string, explicitFiles []string) Receipt {
+	extraForbidden, err := loadGardenForbiddenGlobs(repoDir)
+	if err != nil {
+		return inconclusiveReceipt("blast-radius", "", "", err.Error())
+	}
+
 	files := explicitFiles
 	baseSHA := ""
 	headSHA := ""
 	if len(files) == 0 {
-		var err error
 		files, err = gitdiff.RunGitChangedFiles(repoDir, baseRef, headRef)
 		if err != nil {
 			return inconclusiveReceipt("blast-radius", "", "", err.Error())
@@ -49,7 +53,7 @@ func CheckBlastRadiusFromInputs(repoDir, ticketPath, handoffPath, schemaDir, bas
 		}
 		headSHA = gitdiff.ResolveCommitSHA(repoDir, headRef)
 	}
-	return CheckBlastRadius(ticketPath, handoffPath, schemaDir, files, baseSHA, headSHA)
+	return checkBlastRadiusWithForbidden(ticketPath, handoffPath, schemaDir, files, extraForbidden, baseSHA, headSHA)
 }
 
 // CheckDecisionCoverageWithGit resolves HEAD SHA if available and runs active DEC-xxx coverage.

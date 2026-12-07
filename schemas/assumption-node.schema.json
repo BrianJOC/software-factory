@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://software-factory.local/schemas/assumption-node.schema.json",
+  "title": "Trellis Assumption Graph Node Frontmatter",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "type", "status", "depends_on"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]*-[A-Za-z0-9-]+$"
+    },
+    "type": {
+      "type": "string",
+      "enum": ["assumption", "requirement", "option", "adr", "spec"]
+    },
+    "status": {
+      "type": "string",
+      "enum": ["active", "invalidated", "superseded"]
+    },
+    "depends_on": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9]*-[A-Za-z0-9-]+$"
+      }
+    },
+    "code_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "invalidated_by": {
+      "type": ["string", "null"]
+    }
+  }
+}

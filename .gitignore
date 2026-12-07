@@ -35,6 +35,7 @@ venv/
 .trellis/runs/
 .trellis/readiness-report.json
 artifacts/
+docs/research/
 *.log
 .claude/settings.local.json
 .codex/

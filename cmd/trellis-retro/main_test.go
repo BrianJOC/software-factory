@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/BrianJOC/software-factory/internal/retro"
@@ -193,6 +197,192 @@ proof_and_retirement:
 	if len(d2.OpenObservations) != 0 || len(d2.WatchObservations) != 1 {
 		t.Fatalf("expected 0 open and 1 watching after triage, got open=%d watching=%d", len(d2.OpenObservations), len(d2.WatchObservations))
 	}
+}
+
+func TestDigestInvalidatedAssumptions(t *testing.T) {
+	t.Run("missing docs dir returns empty slice", func(t *testing.T) {
+		tmp := t.TempDir()
+
+		d, err := retro.BuildRetroDigest(tmp, retro.DigestOptions{Since: "14d"})
+		if err != nil {
+			t.Fatalf("BuildRetroDigest failed: %v", err)
+		}
+		if d.InvalidatedAssumptions == nil {
+			t.Fatalf("expected non-nil empty InvalidatedAssumptions slice, got nil")
+		}
+		if len(d.InvalidatedAssumptions) != 0 {
+			t.Fatalf("expected 0 invalidated assumptions, got %+v", d.InvalidatedAssumptions)
+		}
+
+		digestOut := filepath.Join(tmp, "digest.json")
+		stdout, code := captureStdout(t, func() int {
+			return run([]string{"digest", "--target", tmp, "--out", digestOut})
+		})
+		if code != 0 {
+			t.Fatalf("digest CLI exited %d", code)
+		}
+		raw, err := os.ReadFile(digestOut)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), `"invalidated_assumptions": []`) {
+			t.Fatalf("expected JSON output to serialize empty invalidated_assumptions array, got:\n%s", string(raw))
+		}
+		if !strings.Contains(stdout, "invalidated_assumptions=0") {
+			t.Fatalf("expected summary line to contain invalidated_assumptions=0, got:\n%s", stdout)
+		}
+		if strings.Contains(stdout, "! INVALIDATED") {
+			t.Fatalf("did not expect ! INVALIDATED lines when empty, got:\n%s", stdout)
+		}
+	})
+
+	t.Run("collects sorted invalidated nodes and skips non-matching or malformed docs", func(t *testing.T) {
+		tmp := t.TempDir()
+
+		// Out-of-order invalidated nodes (including same ID at two paths) to test ID then Path sorting.
+		mustWrite(t, filepath.Join(tmp, "docs/assumptions/ASSUMP-002-b.md"), `---
+id: ASSUMP-002
+type: assumption
+status: invalidated
+depends_on: []
+code_refs:
+  - internal/foo.go
+invalidated_by: PM-2026-0002
+---
+# Falsified assumption 2
+`)
+		mustWrite(t, filepath.Join(tmp, "docs/assumptions/nested/ASSUMP-001-z.md"), `---
+id: ASSUMP-001
+type: assumption
+status: invalidated
+depends_on: []
+code_refs:
+  - cmd/bar/main.go
+  - Makefile
+invalidated_by: PM-2026-0001
+---
+# Falsified assumption 1 (nested)
+`)
+		mustWrite(t, filepath.Join(tmp, "docs/assumptions/ASSUMP-001-a.md"), `---
+id: ASSUMP-001
+type: assumption
+status: invalidated
+depends_on: []
+invalidated_by: PM-2026-0000
+---
+# Falsified assumption 1 (root)
+`)
+
+		// Non-invalidated, missing-id, non-frontmatter, malformed, and non-.md files must be skipped gracefully.
+		mustWrite(t, filepath.Join(tmp, "docs/assumptions/ASSUMP-003-active.md"), `---
+id: ASSUMP-003
+type: assumption
+status: active
+depends_on: []
+---
+# Active assumption
+`)
+		mustWrite(t, filepath.Join(tmp, "docs/assumptions/ASSUMP-004-superseded.md"), `---
+id: ASSUMP-004
+type: assumption
+status: superseded
+depends_on: []
+---
+# Superseded assumption
+`)
+		mustWrite(t, filepath.Join(tmp, "docs/specs/no-frontmatter.md"), "# Plain doc without frontmatter\n")
+		mustWrite(t, filepath.Join(tmp, "docs/specs/no-id.md"), `---
+type: assumption
+status: invalidated
+invalidated_by: PM-2026-9999
+---
+# Missing id
+`)
+		mustWrite(t, filepath.Join(tmp, "docs/specs/unterminated.md"), "---\nid: ASSUMP-999\nstatus: invalidated\n")
+		mustWrite(t, filepath.Join(tmp, "docs/specs/bad-yaml.md"), "---\n\tbad: [unterminated\n---\n")
+		mustWrite(t, filepath.Join(tmp, "docs/specs/seq-root.md"), "---\n- item1\n- item2\n---\n")
+		mustWrite(t, filepath.Join(tmp, "docs/assumptions/ignored.txt"), "---\nid: ASSUMP-888\nstatus: invalidated\n---\n")
+
+		// Check JSON output via --json CLI flag
+		jsonStdout, code := captureStdout(t, func() int {
+			return run([]string{"digest", "--target", tmp, "--json"})
+		})
+		if code != 0 {
+			t.Fatalf("digest --json exited %d", code)
+		}
+		var d retro.RetroDigest
+		if err := json.Unmarshal([]byte(jsonStdout), &d); err != nil {
+			t.Fatalf("unmarshal digest JSON: %v\nraw:\n%s", err, jsonStdout)
+		}
+
+		want := []retro.InvalidatedAssumption{
+			{
+				ID:            "ASSUMP-001",
+				Type:          "assumption",
+				Path:          "docs/assumptions/ASSUMP-001-a.md",
+				InvalidatedBy: "PM-2026-0000",
+			},
+			{
+				ID:            "ASSUMP-001",
+				Type:          "assumption",
+				Path:          "docs/assumptions/nested/ASSUMP-001-z.md",
+				InvalidatedBy: "PM-2026-0001",
+				CodeRefs:      []string{"cmd/bar/main.go", "Makefile"},
+			},
+			{
+				ID:            "ASSUMP-002",
+				Type:          "assumption",
+				Path:          "docs/assumptions/ASSUMP-002-b.md",
+				InvalidatedBy: "PM-2026-0002",
+				CodeRefs:      []string{"internal/foo.go"},
+			},
+		}
+		if !reflect.DeepEqual(d.InvalidatedAssumptions, want) {
+			t.Fatalf("InvalidatedAssumptions mismatch:\ngot:  %+v\nwant: %+v", d.InvalidatedAssumptions, want)
+		}
+
+		// Check human-readable CLI output
+		humanOut, code := captureStdout(t, func() int {
+			return run([]string{"digest", "--target", tmp})
+		})
+		if code != 0 {
+			t.Fatalf("digest CLI exited %d", code)
+		}
+		for _, expected := range []string{
+			"invalidated_assumptions=3",
+			"! INVALIDATED ASSUMP-001 (docs/assumptions/ASSUMP-001-a.md): invalidated_by=PM-2026-0000",
+			"! INVALIDATED ASSUMP-001 (docs/assumptions/nested/ASSUMP-001-z.md): invalidated_by=PM-2026-0001",
+			"! INVALIDATED ASSUMP-002 (docs/assumptions/ASSUMP-002-b.md): invalidated_by=PM-2026-0002",
+		} {
+			if !strings.Contains(humanOut, expected) {
+				t.Errorf("expected human output to contain %q, got:\n%s", expected, humanOut)
+			}
+		}
+		for _, unexpected := range []string{"ASSUMP-003", "ASSUMP-004", "ASSUMP-888", "ASSUMP-999"} {
+			if strings.Contains(humanOut, unexpected) {
+				t.Errorf("did not expect human output to contain %q, got:\n%s", unexpected, humanOut)
+			}
+		}
+	})
+}
+
+func captureStdout(t *testing.T, fn func() int) (string, int) {
+	t.Helper()
+	origStdout := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe: %v", err)
+	}
+	os.Stdout = w
+	code := fn()
+	_ = w.Close()
+	os.Stdout = origStdout
+	var buf bytes.Buffer
+	if _, err := io.Copy(&buf, r); err != nil {
+		t.Fatalf("read captured stdout: %v", err)
+	}
+	_ = r.Close()
+	return buf.String(), code
 }
 
 func mustWrite(t *testing.T, path, content string) {

@@ -467,3 +467,250 @@ func TestPlanGuardBlocksDeletesCreateBeforeDestroyAndTargetedPlans(t *testing.T)
 		t.Fatalf("expected INCONCLUSIVE exit 2 on malformed JSON, got %+v", rInc)
 	}
 }
+
+func TestDiffIntegrityTCBCoEditGuardrails(t *testing.T) {
+	makeFileDiff := func(path, addedLine string) string {
+		return "diff --git a/" + path + " b/" + path + "\n" +
+			"--- a/" + path + "\n" +
+			"+++ b/" + path + "\n" +
+			"@@ -1,0 +2,1 @@\n" +
+			"+" + addedLine + "\n"
+	}
+
+	prodDiff := makeFileDiff("internal/exports/repo.go", "// prod change")
+
+	tcbPaths := []string{
+		".github/workflows/ci.yml",
+		".github/workflows/deploy.yaml",
+		"CODEOWNERS",
+		".github/CODEOWNERS",
+		".trellis/garden.yaml",
+		"constraints.md",
+		"internal/arch_test.go",
+		"tach.toml",
+		"services/api/tach.toml",
+		".dependency-cruiser.js",
+		"web/.dependency-cruiser.cjs",
+		".semgrep/rules.yaml",
+		".semgrep/go/sql.yml",
+		"specs/invariants/safety.qnt",
+		"specs/invariants/nested/auth.md",
+		"./constraints.md",
+		"./internal/arch_test.go",
+		"Codeowners",
+	}
+
+	// 1. Every TCB/policy path co-edited alongside production code must FAIL (exit 1)
+	for _, p := range tcbPaths {
+		t.Run("coedit_"+p, func(t *testing.T) {
+			diff := prodDiff + makeFileDiff(p, "# policy edit")
+			r := gate.CheckDiffIntegrity(diff, "base", "head")
+			if r.ExitCode != gate.ExitFail || r.OverallStatus != gate.StatusFail {
+				t.Fatalf("expected FAIL (exit 1) when co-editing %q with prod code, got %+v", p, r)
+			}
+			det := r.Details.(gate.DiffIntegrityDetails)
+			if len(det.CoEditedPolicyFiles) != 1 || det.CoEditedPolicyFiles[0] != p {
+				t.Fatalf("expected co_edited_policy_files=[%q], got %+v", p, det.CoEditedPolicyFiles)
+			}
+		})
+	}
+
+	// 2. Multiple co-edited TCB files are sorted deterministically
+	multiDiff := prodDiff +
+		makeFileDiff("specs/invariants/b.qnt", "// b") +
+		makeFileDiff("CODEOWNERS", "* @sec") +
+		makeFileDiff("internal/arch_test.go", "// keep")
+	rMulti := gate.CheckDiffIntegrity(multiDiff, "base", "head")
+	if rMulti.ExitCode != gate.ExitFail {
+		t.Fatalf("expected FAIL for multiple co-edited TCB files, got %+v", rMulti)
+	}
+	multiDet := rMulti.Details.(gate.DiffIntegrityDetails)
+	wantSorted := []string{"CODEOWNERS", "internal/arch_test.go", "specs/invariants/b.qnt"}
+	if strings.Join(multiDet.CoEditedPolicyFiles, ",") != strings.Join(wantSorted, ",") {
+		t.Fatalf("expected sorted co_edited_policy_files=%v, got %v", wantSorted, multiDet.CoEditedPolicyFiles)
+	}
+
+	// 3. Policy-only diffs (and policy + test diffs without prod changes) return VERIFIED (exit 0)
+	policyOnlyDiff := makeFileDiff(".github/workflows/ci.yml", "# workflow update") +
+		makeFileDiff("CODEOWNERS", ".trellis/garden.yaml @platform") +
+		makeFileDiff("internal/arch_test.go", "\tt.Log(\"added boundary\")") +
+		makeFileDiff("internal/exports/repo_test.go", "\tt.Log(\"added test\")")
+	rPolicyOnly := gate.CheckDiffIntegrity(policyOnlyDiff, "base", "head")
+	if rPolicyOnly.ExitCode != gate.ExitVerified || rPolicyOnly.OverallStatus != gate.StatusVerified {
+		t.Fatalf("expected policy-only/policy+test diff VERIFIED (exit 0), got %+v", rPolicyOnly)
+	}
+	policyOnlyDet := rPolicyOnly.Details.(gate.DiffIntegrityDetails)
+	if len(policyOnlyDet.CoEditedPolicyFiles) != 0 {
+		t.Fatalf("expected empty co_edited_policy_files on policy-only diff, got %+v", policyOnlyDet.CoEditedPolicyFiles)
+	}
+
+	// 4. Test-integrity checks (deleted assertions & new skips) still run on internal/arch_test.go
+	skipCall := "t." + "Skip(\"temporarily disabled\")"
+	archWeakenedDiff := "diff --git a/internal/arch_test.go b/internal/arch_test.go\n" +
+		"--- a/internal/arch_test.go\n" +
+		"+++ b/internal/arch_test.go\n" +
+		"@@ -10,2 +10,2 @@ func TestArch(t *testing.T) {\n" +
+		"-\tt.Fatalf(\"forbidden import\")\n" +
+		"+\t" + skipCall + "\n"
+	rArchWeak := gate.CheckDiffIntegrity(archWeakenedDiff, "base", "head")
+	if rArchWeak.ExitCode != gate.ExitFail {
+		t.Fatalf("expected FAIL when weakening internal/arch_test.go, got %+v", rArchWeak)
+	}
+	archDet := rArchWeak.Details.(gate.DiffIntegrityDetails)
+	if len(archDet.DeletedAssertions) != 1 || len(archDet.NewSkips) != 1 {
+		t.Fatalf("expected 1 deleted assertion and 1 new skip on internal/arch_test.go, got %+v", archDet)
+	}
+
+	// 5. Non-TCB paths with similar names are not misclassified as policy configs
+	nonTCB := []string{
+		"docs/constraints.md",
+		"docs/CODEOWNERS",
+		".github/workflows/README.md",
+		".github/workflows/nested/ci.yml",
+	}
+	for _, p := range nonTCB {
+		diff := prodDiff + makeFileDiff(p, "harmless doc")
+		r := gate.CheckDiffIntegrity(diff, "base", "head")
+		if r.ExitCode != gate.ExitVerified {
+			t.Fatalf("expected non-TCB path %q with prod code to be VERIFIED, got %+v", p, r)
+		}
+	}
+}
+
+func TestBlastRadiusGardenForbiddenGlobs(t *testing.T) {
+	tmp := t.TempDir()
+	handoffPath := filepath.Join(tmp, "handoff.yaml")
+	if err := os.WriteFile(handoffPath, []byte(sampleHandoffYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ticketPath := filepath.Join(tmp, "tkt-0001.md")
+	writeTicket(t, ticketPath, "tkt-0001", []string{"DEC-001"}, " []")
+
+	// 1. Missing .trellis/garden.yaml behaves as empty forbidden_globs (VERIFIED)
+	repoNoGarden := filepath.Join(tmp, "repo-no-garden")
+	if err := os.MkdirAll(repoNoGarden, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rNoGarden := gate.CheckBlastRadiusFromInputs(repoNoGarden, ticketPath, handoffPath, schemasDir(t), "", "", []string{"internal/exports/repo.go"})
+	if rNoGarden.ExitCode != gate.ExitVerified {
+		t.Fatalf("expected VERIFIED without garden.yaml, got %+v", rNoGarden)
+	}
+
+	// 2. .trellis/garden.yaml forbidden_globs overrides ticket write_allowlist (exit 1 FAIL)
+	repoWithGarden := filepath.Join(tmp, "repo-with-garden")
+	if err := os.MkdirAll(filepath.Join(repoWithGarden, ".trellis"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gardenYAML := `schema_version: "1.0.0"
+maturity: "critical"
+forbidden_globs:
+  - "internal/exports/locked/**"
+  - "internal/exports/tcb.go"
+`
+	if err := os.WriteFile(filepath.Join(repoWithGarden, ".trellis", "garden.yaml"), []byte(gardenYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Matches ticket allowlist (internal/exports/**) AND garden forbidden_globs -> FAIL in ForbiddenHits, NOT AllowedFiles
+	rGardenHit := gate.CheckBlastRadiusFromInputs(repoWithGarden, ticketPath, handoffPath, schemasDir(t), "", "", []string{"internal/exports/tcb.go"})
+	if rGardenHit.ExitCode != gate.ExitFail || rGardenHit.OverallStatus != gate.StatusFail {
+		t.Fatalf("expected FAIL (exit 1) when file matches garden forbidden_globs despite write_allowlist, got %+v", rGardenHit)
+	}
+	det := rGardenHit.Details.(gate.BlastRadiusDetails)
+	if len(det.ForbiddenHits) != 1 || det.ForbiddenHits[0] != "internal/exports/tcb.go" || len(det.AllowedFiles) != 0 {
+		t.Fatalf("expected ForbiddenHits=[internal/exports/tcb.go] and empty AllowedFiles, got %+v", det)
+	}
+
+	// Also works when --handoff is omitted
+	rNoHandoff := gate.CheckBlastRadiusFromInputs(repoWithGarden, ticketPath, "", schemasDir(t), "", "", []string{"internal/exports/locked/key.go"})
+	if rNoHandoff.ExitCode != gate.ExitFail {
+		t.Fatalf("expected FAIL when garden forbidden_globs matched without handoff, got %+v", rNoHandoff)
+	}
+
+	// Union of handoff forbidden_paths and garden forbidden_globs
+	rMerged := gate.CheckBlastRadiusFromInputs(repoWithGarden, ticketPath, handoffPath, schemasDir(t), "", "", []string{"infra/iam/role.tf", "internal/exports/tcb.go"})
+	if rMerged.ExitCode != gate.ExitFail {
+		t.Fatalf("expected FAIL for merged forbidden paths, got %+v", rMerged)
+	}
+	mergedDet := rMerged.Details.(gate.BlastRadiusDetails)
+	wantHits := "infra/iam/role.tf,internal/exports/tcb.go"
+	if strings.Join(mergedDet.ForbiddenHits, ",") != wantHits {
+		t.Fatalf("expected merged ForbiddenHits=%q, got %v", wantHits, mergedDet.ForbiddenHits)
+	}
+
+	// CLI invocation respects --repo garden.yaml forbidden_globs
+	cliCode := run([]string{"blast-radius", "--repo", repoWithGarden, "--ticket", ticketPath, "--handoff", handoffPath, "--schemas", schemasDir(t), "--changed-files", "internal/exports/tcb.go"})
+	if cliCode != gate.ExitFail {
+		t.Fatalf("expected CLI exit 1 for garden forbidden_globs hit, got %d", cliCode)
+	}
+
+	// 3. Malformed .trellis/garden.yaml (wrong type and syntax error) fails closed with INCONCLUSIVE (exit 2)
+	repoMalformed := filepath.Join(tmp, "repo-malformed")
+	if err := os.MkdirAll(filepath.Join(repoMalformed, ".trellis"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repoMalformed, ".trellis", "garden.yaml"), []byte("forbidden_globs: \"not-a-list\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rMalformed := gate.CheckBlastRadiusFromInputs(repoMalformed, ticketPath, handoffPath, schemasDir(t), "", "", []string{"internal/exports/repo.go"})
+	if rMalformed.ExitCode != gate.ExitInconclusive || rMalformed.OverallStatus != gate.StatusInconclusive {
+		t.Fatalf("expected INCONCLUSIVE (exit 2) on malformed garden.yaml type, got %+v", rMalformed)
+	}
+	if err := os.WriteFile(filepath.Join(repoMalformed, ".trellis", "garden.yaml"), []byte("\tforbidden_globs: [unclosed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rSyntax := gate.CheckBlastRadiusFromInputs(repoMalformed, ticketPath, handoffPath, schemasDir(t), "", "", []string{"internal/exports/repo.go"})
+	if rSyntax.ExitCode != gate.ExitInconclusive || rSyntax.OverallStatus != gate.StatusInconclusive {
+		t.Fatalf("expected INCONCLUSIVE (exit 2) on garden.yaml syntax error, got %+v", rSyntax)
+	}
+
+	// 4. Unreadable .trellis/garden.yaml (directory instead of regular file) fails closed with INCONCLUSIVE (exit 2)
+	repoUnreadable := filepath.Join(tmp, "repo-unreadable")
+	if err := os.MkdirAll(filepath.Join(repoUnreadable, ".trellis", "garden.yaml"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rUnreadable := gate.CheckBlastRadiusFromInputs(repoUnreadable, ticketPath, handoffPath, schemasDir(t), "", "", []string{"internal/exports/repo.go"})
+	if rUnreadable.ExitCode != gate.ExitInconclusive || rUnreadable.OverallStatus != gate.StatusInconclusive {
+		t.Fatalf("expected INCONCLUSIVE (exit 2) on unreadable garden.yaml, got %+v", rUnreadable)
+	}
+
+	// 5. Git-diff invocation (empty explicitFiles) also enforces garden.yaml forbidden_globs
+	gitRepo := filepath.Join(tmp, "git-repo-garden")
+	if err := os.MkdirAll(filepath.Join(gitRepo, "internal/exports"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(gitRepo, ".trellis"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit := func(args ...string) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = gitRepo
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=t@e", "GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=t@e")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v (%s)", args, err, string(out))
+		}
+	}
+	runGit("init", "-b", "main")
+	if err := os.WriteFile(filepath.Join(gitRepo, ".trellis", "garden.yaml"), []byte(gardenYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gitRepo, "internal/exports/tcb.go"), []byte("package exports\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", ".")
+	runGit("commit", "-m", "base")
+	if err := os.WriteFile(filepath.Join(gitRepo, "internal/exports/tcb.go"), []byte("package exports\n// modified\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", ".")
+	runGit("commit", "-m", "head")
+
+	rGitForbidden := gate.CheckBlastRadiusFromInputs(gitRepo, ticketPath, handoffPath, schemasDir(t), "HEAD~1", "HEAD", nil)
+	if rGitForbidden.ExitCode != gate.ExitFail || rGitForbidden.OverallStatus != gate.StatusFail {
+		t.Fatalf("expected FAIL on git-diff invocation matching garden forbidden_globs, got %+v", rGitForbidden)
+	}
+	gitDet := rGitForbidden.Details.(gate.BlastRadiusDetails)
+	if len(gitDet.ForbiddenHits) != 1 || gitDet.ForbiddenHits[0] != "internal/exports/tcb.go" {
+		t.Fatalf("expected git-diff ForbiddenHits=[internal/exports/tcb.go], got %+v", gitDet)
+	}
+}

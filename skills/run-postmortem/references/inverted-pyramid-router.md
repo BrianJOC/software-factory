@@ -9,7 +9,7 @@ Route every recurring defect to the widest (highest-leverage) layer that prevent
 3. **`runtime_verification`:** Out-of-band `verify-gate` checks, contract fuzzers, live browser/API journeys, or property/state-machine checks.
 4. **`prose_last_resort` (Thinnest):** Reserved strictly for judgment calls that cannot be checked mechanically. Keep concise and schedule retirement on model upgrades.
 
-## 2. Six Root-Cause Classes & Default Routing
+## 2. Seven Root-Cause Classes & Default Routing
 
 | Root Cause Class | Default Target Layer | Concrete Artifact Example |
 | :--- | :--- | :--- |
@@ -19,6 +19,13 @@ Route every recurring defect to the widest (highest-leverage) layer that prevent
 | `missing_context` | `runtime_verification` / `static_analysis_and_hook` | Contract test or path-triggered rule pointing to ghost-node ADR |
 | `plan_drift` | `runtime_verification` | `spec_hash` pinning + `decision-coverage` gate + fresh-context alignment review |
 | `tool_permission` | `static_analysis_and_hook` | Fail-closed pre-tool hook or read-only sandbox boundary |
+| `falsified_assumption` | `runtime_verification` / `static_analysis_and_hook` | First-commit invalidation on `ASSUMP-xxx` (`status: invalidated` + `invalidated_by`), `invalidated_assumptions` postmortem link, and `verify-gate assumption-graph` CI gate forcing downstream reconciliation |
+
+### First-Commit Invalidation Protocol (`falsified_assumption`)
+
+1. Record every falsified node ID (`ASSUMP-xxx`) in the postmortem's `invalidated_assumptions` list.
+2. In the **first commit**, update each falsified `docs/assumptions/ASSUMP-*.md` frontmatter to `status: invalidated` with a non-empty `invalidated_by` reference so `verify-gate assumption-graph` turns CI red immediately.
+3. Reconcile every reported active downstream spec, ADR, requirement, and `code_refs` target before restoring a green CI signal.
 
 ## 3. Holdout Proof & Retirement Rule
 

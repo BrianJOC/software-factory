@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/BrianJOC/software-factory/internal/gitdiff"
 )
 
 const (
@@ -255,7 +257,11 @@ func AuditGardenWithOptions(targetDir string, opts AuditOptions) ReadinessReport
 		})
 	}
 
-	// 11. Optional lockfile check if present
+	// 11. CODEOWNERS TCB ownership lock (recommended in mvp/maintained, required in critical)
+	sev = reqOrRec(MaturityCritical)
+	checks = append(checks, checkCodeownersTCB(absTarget, sev, failStatus(sev)))
+
+	// 12. Optional lockfile check if present
 	lockPath := filepath.Join(absTarget, ".trellis", "factory-lock.json")
 	if raw, err := os.ReadFile(lockPath); err == nil {
 		var lk FactoryLock
@@ -534,6 +540,153 @@ func hasCIWorkflow(root string) bool {
 		}
 	}
 	return false
+}
+
+type codeownersTarget struct {
+	label  string
+	sample string
+}
+
+func checkCodeownersTCB(root, severity, nonPassStatus string) AuditCheck {
+	relPath := discoverCodeowners(root)
+	if relPath == "" {
+		return AuditCheck{
+			ID:          "codeowners_tcb",
+			Status:      nonPassStatus,
+			Severity:    severity,
+			Detail:      "neither .github/CODEOWNERS nor CODEOWNERS found",
+			Remediation: "Add .github/CODEOWNERS or root CODEOWNERS with explicit non-wildcard owner rules covering .github/workflows, .trellis/garden.yaml, and specs/invariants (when present).",
+		}
+	}
+
+	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(relPath)))
+	if err != nil {
+		return AuditCheck{
+			ID:          "codeowners_tcb",
+			Status:      nonPassStatus,
+			Severity:    severity,
+			Detail:      fmt.Sprintf("unable to read %s: %v", relPath, err),
+			Remediation: "Ensure .github/CODEOWNERS or root CODEOWNERS is readable and defines explicit owner rules for .github/workflows, .trellis/garden.yaml, and specs/invariants (when present).",
+		}
+	}
+
+	patterns := parseCodeownersPatterns(string(raw))
+	targets := []codeownersTarget{
+		{label: ".github/workflows", sample: ".github/workflows/ci.yml"},
+		{label: ".trellis/garden.yaml", sample: ".trellis/garden.yaml"},
+	}
+	if dirExists(filepath.Join(root, "specs", "invariants")) {
+		targets = append(targets, codeownersTarget{
+			label:  "specs/invariants",
+			sample: "specs/invariants/safety.qnt",
+		})
+	}
+
+	var covered []string
+	var missing []string
+	for _, t := range targets {
+		ok := false
+		for _, pat := range patterns {
+			if codeownersPatternCovers(pat, t.label, t.sample) {
+				ok = true
+				break
+			}
+		}
+		if ok {
+			covered = append(covered, t.label)
+		} else {
+			missing = append(missing, t.label)
+		}
+	}
+
+	if len(missing) == 0 {
+		return AuditCheck{
+			ID:       "codeowners_tcb",
+			Status:   "PASS",
+			Severity: severity,
+			Detail:   fmt.Sprintf("%s covers required TCB paths (%s)", relPath, strings.Join(covered, ", ")),
+		}
+	}
+
+	return AuditCheck{
+		ID:          "codeowners_tcb",
+		Status:      nonPassStatus,
+		Severity:    severity,
+		Detail:      fmt.Sprintf("%s missing explicit ownership rules for TCB path(s): %s", relPath, strings.Join(missing, ", ")),
+		Remediation: fmt.Sprintf("Add explicit non-wildcard owner rules in %s covering: %s.", relPath, strings.Join(missing, ", ")),
+	}
+}
+
+func discoverCodeowners(root string) string {
+	for _, rel := range []string{".github/CODEOWNERS", "CODEOWNERS"} {
+		if fileExists(filepath.Join(root, filepath.FromSlash(rel))) {
+			return rel
+		}
+	}
+	return ""
+}
+
+func parseCodeownersPatterns(content string) []string {
+	var patterns []string
+	norm := strings.ReplaceAll(content, "\r\n", "\n")
+	for _, line := range strings.Split(norm, "\n") {
+		if idx := strings.IndexByte(line, '#'); idx >= 0 {
+			line = line[:idx]
+		}
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		patterns = append(patterns, fields[0])
+	}
+	return patterns
+}
+
+func isCatchAllWildcard(norm string) bool {
+	if norm == "" {
+		return true
+	}
+	for _, seg := range strings.Split(norm, "/") {
+		if seg == "" {
+			continue
+		}
+		if seg != "*" && seg != "**" {
+			return false
+		}
+	}
+	return true
+}
+
+func codeownersPatternCovers(pattern, target, sample string) bool {
+	norm := filepath.ToSlash(strings.TrimSpace(pattern))
+	norm = strings.TrimLeft(norm, "/")
+	norm = strings.TrimPrefix(norm, "./")
+	norm = strings.TrimLeft(norm, "/")
+	if isCatchAllWildcard(norm) {
+		return false
+	}
+
+	hasGlobMeta := strings.ContainsAny(norm, "*?[")
+	if strings.HasSuffix(norm, "/") {
+		trimmed := strings.TrimRight(norm, "/")
+		if isCatchAllWildcard(trimmed) {
+			return false
+		}
+		if !hasGlobMeta {
+			return strings.HasPrefix(sample, trimmed+"/")
+		}
+		return gitdiff.MatchGlob(trimmed+"/*", sample) || gitdiff.MatchGlob(trimmed+"/*/**", sample)
+	}
+
+	if !hasGlobMeta {
+		return norm == target || norm == sample || strings.HasPrefix(sample, norm+"/")
+	}
+
+	return gitdiff.MatchGlob(norm, sample)
 }
 
 func fileExists(p string) bool {

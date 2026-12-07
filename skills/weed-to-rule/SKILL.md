@@ -25,12 +25,13 @@ Convert an approved postmortem record (`.trellis/postmortems/<id>.yaml`) or recu
    - Structural boundary: add an explicit dependency rule (`arch_test.go`, `tach.toml`, `dependency-cruiser`).
    - Pattern lint: add a custom rule (Semgrep, AST check) carrying a remediation message that states (a) root cause, (b) exact approved replacement, and (c) governing ADR/constraint link.
    - Fail-closed hook: trap errors and exit with the blocking exit code on any failure.
-3. **Write a paired regression test.** Prove the new guardrail **fails** on a synthetic bad example reproducing the original defect and **passes** on clean code.
+3. **Check in persistent negative-control mutant fixtures.** Commit permanent negative-control mutant fixture(s) executed in CI proving the graduated rule or boundary check **fails** on a known-bad mutant reproducing the original defect and **passes** on clean code.
 4. **Clean up existing weeds.** Fix any pre-existing occurrences in the repository so the rule enforces a clean baseline without broad ignore lists.
 5. **Verify against the graduation checklist.** Complete [rule-graduation-checklist.md](assets/rule-graduation-checklist.md) and run the repository's full check command.
 
 ## Hard Boundaries
 
+- **Persistent negative control required:** Every graduated rule or boundary check must have a committed negative-control mutant fixture run in CI—never rely on ephemeral one-off manual checks that let rules rot silently.
 - **Remediation-bearing diagnostics required:** Never add an opaque lint error like `Invalid import`; every diagnostic must tell the reader how to fix the root cause.
 - **No prose bloat:** If the guardrail replaces an older prose warning in `AGENTS.md`, delete the redundant prose line in the same change.
 - **Zero false-positive tolerance:** Confirm zero false positives on the existing clean codebase before proposing the rule for merge.
