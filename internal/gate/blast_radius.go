@@ -21,24 +21,31 @@ type BlastRadiusDetails struct {
 	AllowedFiles   []string `json:"allowed_files"`
 	Violations     []string `json:"violations"`
 	ForbiddenHits  []string `json:"forbidden_hits"`
+	ProtectedHits  []string `json:"protected_hits"`
 	MaxFilesLimit  int      `json:"max_files_limit,omitempty"`
+}
+
+type blastRadiusConfig struct {
+	extraForbiddenGlobs []string
+	protectedPaths      []string
 }
 
 // CheckBlastRadius verifies that changedFiles stay within a ticket's scope.write_allowlist
 // and (optionally) respect handoff.yaml forbidden_paths and max_files_per_slice.
 func CheckBlastRadius(ticketPath, handoffPath, schemaDir string, changedFiles []string, baseSHA, headSHA string) Receipt {
-	return checkBlastRadiusWithForbidden(ticketPath, handoffPath, schemaDir, changedFiles, nil, baseSHA, headSHA)
+	return checkBlastRadiusWithConfig(ticketPath, handoffPath, schemaDir, changedFiles, blastRadiusConfig{}, baseSHA, headSHA)
 }
 
-// checkBlastRadiusWithForbidden verifies that changedFiles stay within a ticket's scope.write_allowlist
-// while enforcing both handoff.yaml forbidden_paths and extraForbiddenGlobs (e.g. .trellis/garden.yaml).
-func checkBlastRadiusWithForbidden(ticketPath, handoffPath, schemaDir string, changedFiles, extraForbiddenGlobs []string, baseSHA, headSHA string) Receipt {
+// checkBlastRadiusWithConfig verifies that changedFiles stay within a ticket's scope.write_allowlist
+// while enforcing handoff.yaml forbidden_paths, garden.yaml forbidden_globs, and HITL-gated protected_paths.
+func checkBlastRadiusWithConfig(ticketPath, handoffPath, schemaDir string, changedFiles []string, cfg blastRadiusConfig, baseSHA, headSHA string) Receipt {
 	ticketMap, err := loadTicketMap(ticketPath, schemaDir)
 	if err != nil {
 		return inconclusiveReceipt("blast-radius", baseSHA, headSHA, err.Error())
 	}
 
 	ticketID, _ := ticketMap["id"].(string)
+	executionMode, _ := ticketMap["execution_mode"].(string)
 	scopeMap, _ := ticketMap["scope"].(map[string]any)
 	allowlist := extractStringSlice(scopeMap["write_allowlist"])
 	if len(allowlist) == 0 {
@@ -61,9 +68,16 @@ func checkBlastRadiusWithForbidden(ticketPath, handoffPath, schemaDir string, ch
 			}
 		}
 	}
-	for _, g := range extraForbiddenGlobs {
+	for _, g := range cfg.extraForbiddenGlobs {
 		if s := strings.TrimSpace(g); s != "" {
 			forbiddenPaths = append(forbiddenPaths, s)
+		}
+	}
+
+	var protectedPaths []string
+	for _, g := range cfg.protectedPaths {
+		if s := strings.TrimSpace(g); s != "" {
+			protectedPaths = append(protectedPaths, s)
 		}
 	}
 
@@ -82,6 +96,7 @@ func checkBlastRadiusWithForbidden(ticketPath, handoffPath, schemaDir string, ch
 		AllowedFiles:   []string{},
 		Violations:     []string{},
 		ForbiddenHits:  []string{},
+		ProtectedHits:  []string{},
 		MaxFilesLimit:  maxFiles,
 	}
 
@@ -95,6 +110,17 @@ func checkBlastRadiusWithForbidden(ticketPath, handoffPath, schemaDir string, ch
 			}
 		}
 		if isForbidden {
+			continue
+		}
+		isProtected := false
+		for _, pp := range protectedPaths {
+			if gitdiff.MatchGlob(pp, f) {
+				isProtected = true
+				details.ProtectedHits = append(details.ProtectedHits, f)
+				break
+			}
+		}
+		if isProtected && executionMode != "HITL" {
 			continue
 		}
 		matched := false
@@ -117,6 +143,9 @@ func checkBlastRadiusWithForbidden(ticketPath, handoffPath, schemaDir string, ch
 	}
 	if len(details.ForbiddenHits) > 0 {
 		remediation = append(remediation, fmt.Sprintf("Revert edits to forbidden path(s): %s.", strings.Join(details.ForbiddenHits, ", ")))
+	}
+	if len(details.ProtectedHits) > 0 && executionMode != "HITL" {
+		remediation = append(remediation, fmt.Sprintf("Revert edits to protected path(s) (%s) or move them to a HITL ticket with explicit scope.write_allowlist approval.", strings.Join(details.ProtectedHits, ", ")))
 	}
 	if maxFiles > 0 && len(cleanChanged) > maxFiles {
 		remediation = append(remediation, fmt.Sprintf("Modified %d files, exceeding handoff max_files_per_slice (%d); split into smaller vertical slices.", len(cleanChanged), maxFiles))

@@ -224,7 +224,36 @@ func isAllowedExampleFile(p string) bool {
 
 type gardenGateConfig struct {
 	ForbiddenGlobs         []string `json:"forbidden_globs"`
+	ProtectedPaths         []string `json:"protected_paths"`
 	ProtectedResourceTypes []string `json:"protected_resource_types"`
+}
+
+func validateGardenProtectedPaths(parsed any, cfgPath string) error {
+	m, ok := parsed.(map[string]any)
+	if !ok {
+		return nil
+	}
+	raw, exists := m["protected_paths"]
+	if !exists {
+		return nil
+	}
+	if raw == nil {
+		return fmt.Errorf("invalid protected_paths in %s: expected array of non-empty strings, got null", cfgPath)
+	}
+	items, ok := raw.([]any)
+	if !ok {
+		return fmt.Errorf("invalid protected_paths in %s: expected array of non-empty strings, got %T", cfgPath, raw)
+	}
+	for i, item := range items {
+		s, ok := item.(string)
+		if !ok {
+			return fmt.Errorf("invalid protected_paths[%d] in %s: expected non-empty string, got %T", i, cfgPath, item)
+		}
+		if strings.TrimSpace(s) == "" {
+			return fmt.Errorf("invalid protected_paths[%d] in %s: entry must not be blank", i, cfgPath)
+		}
+	}
+	return nil
 }
 
 func loadGardenGateConfig(repoDir string) (gardenGateConfig, error) {
@@ -242,6 +271,9 @@ func loadGardenGateConfig(repoDir string) (gardenGateConfig, error) {
 	parsed, err := yamlparse.Parse(string(raw))
 	if err != nil {
 		return gardenGateConfig{}, fmt.Errorf("parse %s: %w", cfgPath, err)
+	}
+	if err := validateGardenProtectedPaths(parsed, cfgPath); err != nil {
+		return gardenGateConfig{}, err
 	}
 	encoded, err := json.Marshal(parsed)
 	if err != nil {

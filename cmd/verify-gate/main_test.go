@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -712,5 +713,609 @@ forbidden_globs:
 	gitDet := rGitForbidden.Details.(gate.BlastRadiusDetails)
 	if len(gitDet.ForbiddenHits) != 1 || gitDet.ForbiddenHits[0] != "internal/exports/tcb.go" {
 		t.Fatalf("expected git-diff ForbiddenHits=[internal/exports/tcb.go], got %+v", gitDet)
+	}
+}
+
+func makeUnifiedFileDiff(path, addedLine string) string {
+	return "diff --git a/" + path + " b/" + path + "\n" +
+		"--- a/" + path + "\n" +
+		"+++ b/" + path + "\n" +
+		"@@ -1,0 +2,1 @@\n" +
+		"+" + addedLine + "\n"
+}
+
+func writeCustomTicket(t *testing.T, path, id, executionMode string, allowlist []string) {
+	t.Helper()
+	var modeLine string
+	if executionMode != "" {
+		modeLine = "execution_mode: \"" + executionMode + "\"\n"
+	}
+	var allowLines strings.Builder
+	for _, pat := range allowlist {
+		allowLines.WriteString("    - \"" + pat + "\"\n")
+	}
+	content := `---
+schema_version: "1.0.0"
+id: "` + id + `"
+parent_handoff_id: "HND-2026-0001"
+spec_hash: "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+title: "Slice ` + id + `"
+issue_type: "slice"
+` + modeLine + `priority: 1
+status: "open"
+claimed_by: null
+decision_ids: ["DEC-001"]
+dependencies: []
+scope:
+  write_allowlist:
+` + allowLines.String() + `acceptance_criteria:
+  - "AC-1: Guardrails hold."
+verification_commands:
+  - "./bin/go test ./internal/exports/..."
+external_refs: {}
+---
+## Notes
+Custom mode ticket.
+`
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func receiptDetailsJSON(t *testing.T, r gate.Receipt) map[string]any {
+	t.Helper()
+	raw, err := json.Marshal(r)
+	if err != nil {
+		t.Fatalf("marshal receipt: %v", err)
+	}
+	var top map[string]any
+	if err := json.Unmarshal(raw, &top); err != nil {
+		t.Fatalf("unmarshal receipt: %v", err)
+	}
+	details, ok := top["details"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected details object in receipt JSON, got %T (%s)", top["details"], string(raw))
+	}
+	return details
+}
+
+func assertJSONStringSlice(t *testing.T, details map[string]any, key string, want []string) {
+	t.Helper()
+	rawVal, exists := details[key]
+	if !exists {
+		t.Fatalf("expected JSON key %q to exist in details %v", key, details)
+	}
+	arr, ok := rawVal.([]any)
+	if !ok {
+		t.Fatalf("expected JSON key %q to be an array (not null/other), got %T (%v)", key, rawVal, rawVal)
+	}
+	var got []string
+	for _, item := range arr {
+		s, ok := item.(string)
+		if !ok {
+			t.Fatalf("expected string item in %q, got %T", key, item)
+		}
+		got = append(got, s)
+	}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("JSON key %q = %v, want %v", key, got, want)
+	}
+}
+
+func TestDiffIntegrityNestedArchAndDocsCoEdits(t *testing.T) {
+	prodDiff := makeUnifiedFileDiff("services/app.go", "// prod change")
+
+	// 1. Nested */internal/arch_test.go co-edited with prod code must FAIL
+	for _, nestedArch := range []string{
+		"services/internal/arch_test.go",
+		"services/api/internal/arch_test.go",
+		"./services/internal/arch_test.go",
+	} {
+		t.Run("nested_arch_coedit_"+nestedArch, func(t *testing.T) {
+			diff := prodDiff + makeUnifiedFileDiff(nestedArch, "// arch boundary")
+			r := gate.CheckDiffIntegrity(diff, "base", "head")
+			if r.ExitCode != gate.ExitFail || r.OverallStatus != gate.StatusFail {
+				t.Fatalf("expected FAIL when co-editing %q with prod code, got %+v", nestedArch, r)
+			}
+			det := r.Details.(gate.DiffIntegrityDetails)
+			if len(det.CoEditedPolicyFiles) != 1 || det.CoEditedPolicyFiles[0] != nestedArch {
+				t.Fatalf("expected co_edited_policy_files=[%q], got %+v", nestedArch, det.CoEditedPolicyFiles)
+			}
+		})
+	}
+
+	// 2. Nested */internal/arch_test.go still catches deleted assertions and new skips
+	skipCall := "t." + "Skip(\"temporarily disabled\")"
+	nestedWeakDiff := "diff --git a/services/internal/arch_test.go b/services/internal/arch_test.go\n" +
+		"--- a/services/internal/arch_test.go\n" +
+		"+++ b/services/internal/arch_test.go\n" +
+		"@@ -10,2 +10,2 @@ func TestArch(t *testing.T) {\n" +
+		"-\tt.Fatalf(\"forbidden import\")\n" +
+		"+\t" + skipCall + "\n"
+	rWeak := gate.CheckDiffIntegrity(nestedWeakDiff, "base", "head")
+	if rWeak.ExitCode != gate.ExitFail {
+		t.Fatalf("expected FAIL when weakening nested services/internal/arch_test.go, got %+v", rWeak)
+	}
+	weakDet := rWeak.Details.(gate.DiffIntegrityDetails)
+	if len(weakDet.DeletedAssertions) != 1 || len(weakDet.NewSkips) != 1 {
+		t.Fatalf("expected 1 deleted assertion and 1 new skip on nested arch_test.go, got %+v", weakDet)
+	}
+
+	// 3. Bare arch_test.go, pkg/cpu/arch_test.go, and pkg/myinternal/arch_test.go are NOT policy files
+	for _, nonPolicyArch := range []struct {
+		archPath string
+		prodPath string
+	}{
+		{"arch_test.go", "main.go"},
+		{"foo/arch_test.go", "foo/foo.go"},
+		{"pkg/cpu/arch_test.go", "pkg/cpu/arch.go"},
+		{"pkg/myinternal/arch_test.go", "pkg/myinternal/cpu.go"},
+	} {
+		t.Run("non_policy_"+nonPolicyArch.archPath, func(t *testing.T) {
+			diff := makeUnifiedFileDiff(nonPolicyArch.prodPath, "// cpu") +
+				makeUnifiedFileDiff(nonPolicyArch.archPath, "\tt.Log(\"ok\")")
+			r := gate.CheckDiffIntegrity(diff, "base", "head")
+			if r.ExitCode != gate.ExitVerified || r.OverallStatus != gate.StatusVerified {
+				t.Fatalf("expected VERIFIED for non-policy %q + %q, got %+v", nonPolicyArch.archPath, nonPolicyArch.prodPath, r)
+			}
+			det := r.Details.(gate.DiffIntegrityDetails)
+			if len(det.CoEditedPolicyFiles) != 0 {
+				t.Fatalf("expected empty co_edited_policy_files, got %+v", det.CoEditedPolicyFiles)
+			}
+		})
+	}
+
+	// 4. Policy + documentation-only edits pass (VERIFIED)
+	docCases := []struct {
+		name string
+		diff string
+	}{
+		{
+			name: "constraints_plus_adr_md",
+			diff: makeUnifiedFileDiff("constraints.md", "## Rule") + makeUnifiedFileDiff("docs/adrs/ADR-005.md", "# ADR 5"),
+		},
+		{
+			name: "workflow_plus_readme",
+			diff: makeUnifiedFileDiff(".github/workflows/ci.yml", "# ci") + makeUnifiedFileDiff("README.md", "# docs"),
+		},
+		{
+			name: "codeowners_plus_all_doc_types",
+			diff: makeUnifiedFileDiff("CODEOWNERS", "* @eng") +
+				makeUnifiedFileDiff("guide.mdx", "mdx") +
+				makeUnifiedFileDiff("notes.txt", "txt") +
+				makeUnifiedFileDiff("manual.rst", "rst") +
+				makeUnifiedFileDiff("spec.adoc", "adoc") +
+				makeUnifiedFileDiff("LICENSE", "MIT") +
+				makeUnifiedFileDiff("LICENSE.Apache-2.0", "Apache") +
+				makeUnifiedFileDiff("NOTICE", "notice") +
+				makeUnifiedFileDiff("CHANGELOG", "v0.2.1"),
+		},
+	}
+	for _, tc := range docCases {
+		t.Run("policy_plus_docs_"+tc.name, func(t *testing.T) {
+			r := gate.CheckDiffIntegrity(tc.diff, "base", "head")
+			if r.ExitCode != gate.ExitVerified || r.OverallStatus != gate.StatusVerified {
+				t.Fatalf("expected VERIFIED for policy+docs (%s), got %+v", tc.name, r)
+			}
+			det := r.Details.(gate.DiffIntegrityDetails)
+			if len(det.CoEditedPolicyFiles) != 0 {
+				t.Fatalf("expected empty co_edited_policy_files for %s, got %+v", tc.name, det.CoEditedPolicyFiles)
+			}
+		})
+	}
+
+	// 5. Non-doc files under docs/ or empty-stem .md STILL count as prod changes and block policy co-edits
+	for _, nonDoc := range []string{
+		"docs/scripts/deploy.yml",
+		"docs/gen.py",
+		"docs/Makefile",
+		".md",
+		"requirements.txt",
+		"python/requirements-dev.txt",
+		"constraints.txt",
+		"CMakeLists.txt",
+	} {
+		t.Run("policy_plus_nondoc_"+nonDoc, func(t *testing.T) {
+			diff := makeUnifiedFileDiff("constraints.md", "## Rule") + makeUnifiedFileDiff(nonDoc, "run: true")
+			r := gate.CheckDiffIntegrity(diff, "base", "head")
+			if r.ExitCode != gate.ExitFail || r.OverallStatus != gate.StatusFail {
+				t.Fatalf("expected FAIL for constraints.md + %q, got %+v", nonDoc, r)
+			}
+			det := r.Details.(gate.DiffIntegrityDetails)
+			if len(det.CoEditedPolicyFiles) != 1 || det.CoEditedPolicyFiles[0] != "constraints.md" {
+				t.Fatalf("expected co_edited_policy_files=[constraints.md], got %+v", det.CoEditedPolicyFiles)
+			}
+		})
+	}
+
+	// 6. isTest runs before isDoc: tests/fixtures/notes.txt + prod records CoEditedTestFiles
+	testTxtDiff := makeUnifiedFileDiff("cmd/app/main.go", "// prod") +
+		makeUnifiedFileDiff("tests/fixtures/notes.txt", "fixture")
+	rTestTxt := gate.CheckDiffIntegrity(testTxtDiff, "base", "head")
+	if rTestTxt.ExitCode != gate.ExitVerified {
+		t.Fatalf("expected VERIFIED for tests/fixtures/notes.txt + prod, got %+v", rTestTxt)
+	}
+	testTxtDet := rTestTxt.Details.(gate.DiffIntegrityDetails)
+	if len(testTxtDet.CoEditedTestFiles) != 1 || testTxtDet.CoEditedTestFiles[0] != "tests/fixtures/notes.txt" {
+		t.Fatalf("expected CoEditedTestFiles=[tests/fixtures/notes.txt], got %+v", testTxtDet.CoEditedTestFiles)
+	}
+}
+
+func TestDiffIntegrityProtectedPathsFromGardenConfig(t *testing.T) {
+	tmp := t.TempDir()
+	repo := filepath.Join(tmp, "repo")
+	if err := os.MkdirAll(filepath.Join(repo, ".trellis"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gardenYAML := `schema_version: "1.0.0"
+maturity: "critical"
+protected_paths:
+  - "AGENTS.md"
+  - "config/limits.yaml"
+  - "services/internal/guardian/**"
+`
+	if err := os.WriteFile(filepath.Join(repo, ".trellis", "garden.yaml"), []byte(gardenYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	writeDiff := func(name, content string) string {
+		p := filepath.Join(tmp, name)
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	// 1. --diff-file mode enforces protected_paths co-edited with prod (including protected .md and globs)
+	for _, prot := range []string{
+		"AGENTS.md",
+		"config/limits.yaml",
+		"services/internal/guardian/authz/rules.go",
+	} {
+		t.Run("difffile_protected_plus_prod_"+prot, func(t *testing.T) {
+			df := writeDiff("coedit.diff", makeUnifiedFileDiff(prot, "# edit")+makeUnifiedFileDiff("cmd/app/main.go", "// prod"))
+			r := gate.CheckDiffIntegrityFromInputs(repo, "", "", df)
+			if r.ExitCode != gate.ExitFail || r.OverallStatus != gate.StatusFail {
+				t.Fatalf("expected FAIL for protected path %q + prod, got %+v", prot, r)
+			}
+			det := r.Details.(gate.DiffIntegrityDetails)
+			if len(det.CoEditedPolicyFiles) != 1 || det.CoEditedPolicyFiles[0] != prot {
+				t.Fatalf("expected CoEditedPolicyFiles=[%q], got %+v", prot, det.CoEditedPolicyFiles)
+			}
+		})
+	}
+
+	// 2. Case-sensitive protected_paths matching: lowercase agents.md does not match AGENTS.md
+	dfWrongCase := writeDiff("wrongcase.diff", makeUnifiedFileDiff("agents.md", "# doc")+makeUnifiedFileDiff("cmd/app/main.go", "// prod"))
+	rWrongCase := gate.CheckDiffIntegrityFromInputs(repo, "", "", dfWrongCase)
+	if rWrongCase.ExitCode != gate.ExitVerified {
+		t.Fatalf("expected VERIFIED for non-matching case agents.md + prod, got %+v", rWrongCase)
+	}
+
+	// 3. Policy + docs and policy-only diffs pass (VERIFIED)
+	dfPolicyDocs := writeDiff("policydocs.diff", makeUnifiedFileDiff("AGENTS.md", "# rules")+makeUnifiedFileDiff("README.md", "# readme"))
+	if r := gate.CheckDiffIntegrityFromInputs(repo, "", "", dfPolicyDocs); r.ExitCode != gate.ExitVerified {
+		t.Fatalf("expected VERIFIED for protected AGENTS.md + README.md, got %+v", r)
+	}
+	dfPolicyOnly := writeDiff("policyonly.diff", makeUnifiedFileDiff("config/limits.yaml", "max: 10"))
+	if r := gate.CheckDiffIntegrityFromInputs(repo, "", "", dfPolicyOnly); r.ExitCode != gate.ExitVerified {
+		t.Fatalf("expected VERIFIED for protected-only config/limits.yaml, got %+v", r)
+	}
+
+	// 4. Live git-diff mode enforces protected_paths
+	gitRepo := filepath.Join(tmp, "git-repo")
+	if err := os.MkdirAll(filepath.Join(gitRepo, ".trellis"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(gitRepo, "cmd/app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit := func(args ...string) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = gitRepo
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=t@e", "GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=t@e")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v (%s)", args, err, string(out))
+		}
+	}
+	runGit("init", "-b", "main")
+	if err := os.WriteFile(filepath.Join(gitRepo, ".trellis", "garden.yaml"), []byte(gardenYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gitRepo, "AGENTS.md"), []byte("# v1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gitRepo, "cmd/app/main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", ".")
+	runGit("commit", "-m", "base")
+	if err := os.WriteFile(filepath.Join(gitRepo, "AGENTS.md"), []byte("# v2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gitRepo, "cmd/app/main.go"), []byte("package main\n// v2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", ".")
+	runGit("commit", "-m", "head")
+
+	rGit := gate.CheckDiffIntegrityFromInputs(gitRepo, "HEAD~1", "HEAD", "")
+	if rGit.ExitCode != gate.ExitFail || rGit.OverallStatus != gate.StatusFail {
+		t.Fatalf("expected git-diff FAIL for protected AGENTS.md + prod, got %+v", rGit)
+	}
+	gitDet := rGit.Details.(gate.DiffIntegrityDetails)
+	if len(gitDet.CoEditedPolicyFiles) != 1 || gitDet.CoEditedPolicyFiles[0] != "AGENTS.md" {
+		t.Fatalf("expected git-diff CoEditedPolicyFiles=[AGENTS.md], got %+v", gitDet.CoEditedPolicyFiles)
+	}
+
+	// 5. Empty protected_paths: [] succeeds cleanly
+	emptyPPRepo := filepath.Join(tmp, "empty-pp-repo")
+	if err := os.MkdirAll(filepath.Join(emptyPPRepo, ".trellis"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(emptyPPRepo, ".trellis", "garden.yaml"), []byte("schema_version: \"1.0.0\"\nmaturity: \"maintained\"\nprotected_paths: []\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cleanDF := writeDiff("clean.diff", makeUnifiedFileDiff("cmd/app/main.go", "// clean"))
+	if r := gate.CheckDiffIntegrityFromInputs(emptyPPRepo, "", "", cleanDF); r.ExitCode != gate.ExitVerified {
+		t.Fatalf("expected VERIFIED for empty protected_paths: [], got %+v", r)
+	}
+
+	// 6. Malformed protected_paths returns INCONCLUSIVE (exit 2)
+	malformedCases := []struct {
+		name string
+		yaml string
+	}{
+		{"null", "schema_version: \"1.0.0\"\nmaturity: \"critical\"\nprotected_paths: null\n"},
+		{"empty_string", "schema_version: \"1.0.0\"\nmaturity: \"critical\"\nprotected_paths:\n  - \"\"\n"},
+		{"whitespace_entry", "schema_version: \"1.0.0\"\nmaturity: \"critical\"\nprotected_paths:\n  - \"   \\t  \"\n"},
+		{"scalar", "schema_version: \"1.0.0\"\nmaturity: \"critical\"\nprotected_paths: \"AGENTS.md\"\n"},
+		{"object", "schema_version: \"1.0.0\"\nmaturity: \"critical\"\nprotected_paths:\n  key: \"val\"\n"},
+		{"non_string_element", "schema_version: \"1.0.0\"\nmaturity: \"critical\"\nprotected_paths:\n  - 123\n"},
+		{"null_element", "schema_version: \"1.0.0\"\nmaturity: \"critical\"\nprotected_paths:\n  - \"AGENTS.md\"\n  - null\n"},
+	}
+	for _, mc := range malformedCases {
+		t.Run("malformed_"+mc.name, func(t *testing.T) {
+			badRepo := filepath.Join(tmp, "bad-"+mc.name)
+			if err := os.MkdirAll(filepath.Join(badRepo, ".trellis"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(badRepo, ".trellis", "garden.yaml"), []byte(mc.yaml), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			r := gate.CheckDiffIntegrityFromInputs(badRepo, "", "", cleanDF)
+			if r.ExitCode != gate.ExitInconclusive || r.OverallStatus != gate.StatusInconclusive {
+				t.Fatalf("expected INCONCLUSIVE (exit 2) for %s, got %+v", mc.name, r)
+			}
+		})
+	}
+}
+
+func TestSecretGuardIgnoresProtectedPathsAndFailsClosedOnMalformedGarden(t *testing.T) {
+	tmp := t.TempDir()
+	repo := filepath.Join(tmp, "repo")
+	if err := os.MkdirAll(filepath.Join(repo, ".trellis"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gardenYAML := `schema_version: "1.0.0"
+maturity: "critical"
+forbidden_globs:
+  - "secrets/prod.yaml"
+protected_paths:
+  - "AGENTS.md"
+  - "config/limits.yaml"
+  - "services/internal/guardian/**"
+`
+	if err := os.WriteFile(filepath.Join(repo, ".trellis", "garden.yaml"), []byte(gardenYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Tracked Human-TCB protected_paths pass secret-guard (VERIFIED exit 0)
+	protDiffPath := filepath.Join(tmp, "protected.diff")
+	protDiff := makeUnifiedFileDiff("AGENTS.md", "# rules") +
+		makeUnifiedFileDiff("config/limits.yaml", "limit: 10") +
+		makeUnifiedFileDiff("services/internal/guardian/authz.go", "package guardian")
+	if err := os.WriteFile(protDiffPath, []byte(protDiff), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rProt := gate.CheckSecretGuardFromInputs(repo, "", "", protDiffPath, false)
+	if rProt.ExitCode != gate.ExitVerified || rProt.OverallStatus != gate.StatusVerified {
+		t.Fatalf("expected secret-guard VERIFIED on protected_paths files, got %+v", rProt)
+	}
+
+	// 2. forbidden_globs still fails secret-guard (FAIL exit 1)
+	forbDiffPath := filepath.Join(tmp, "forbidden.diff")
+	if err := os.WriteFile(forbDiffPath, []byte(makeUnifiedFileDiff("secrets/prod.yaml", "k: v")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rForb := gate.CheckSecretGuardFromInputs(repo, "", "", forbDiffPath, false)
+	if rForb.ExitCode != gate.ExitFail || rForb.OverallStatus != gate.StatusFail {
+		t.Fatalf("expected secret-guard FAIL on forbidden_globs, got %+v", rForb)
+	}
+
+	// 3. Malformed protected_paths fails closed with INCONCLUSIVE (exit 2) across secret-guard and plan-guard
+	safePlanPath := filepath.Join(tmp, "plan.json")
+	if err := os.WriteFile(safePlanPath, []byte(`{"format_version":"1.2","resource_changes":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, mc := range []struct {
+		name string
+		yaml string
+	}{
+		{"null", "schema_version: \"1.0.0\"\nmaturity: \"critical\"\nprotected_paths: null\n"},
+		{"blank", "schema_version: \"1.0.0\"\nmaturity: \"critical\"\nprotected_paths:\n  - \"   \"\n"},
+		{"scalar", "schema_version: \"1.0.0\"\nmaturity: \"critical\"\nprotected_paths: \"AGENTS.md\"\n"},
+	} {
+		t.Run("malformed_"+mc.name, func(t *testing.T) {
+			badRepo := filepath.Join(tmp, "bad-"+mc.name)
+			if err := os.MkdirAll(filepath.Join(badRepo, ".trellis"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(badRepo, ".trellis", "garden.yaml"), []byte(mc.yaml), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			rSec := gate.CheckSecretGuardFromInputs(badRepo, "", "", protDiffPath, false)
+			if rSec.ExitCode != gate.ExitInconclusive || rSec.OverallStatus != gate.StatusInconclusive {
+				t.Fatalf("expected secret-guard INCONCLUSIVE (exit 2) for %s, got %+v", mc.name, rSec)
+			}
+			rPlan := gate.CheckPlanGuardFromFile(safePlanPath, gate.PlanGuardOptions{RepoDir: badRepo})
+			if rPlan.ExitCode != gate.ExitInconclusive || rPlan.OverallStatus != gate.StatusInconclusive {
+				t.Fatalf("expected plan-guard INCONCLUSIVE (exit 2) for %s, got %+v", mc.name, rPlan)
+			}
+		})
+	}
+}
+
+func TestBlastRadiusProtectedPathsAndHITL(t *testing.T) {
+	tmp := t.TempDir()
+	handoffPath := filepath.Join(tmp, "handoff.yaml")
+	if err := os.WriteFile(handoffPath, []byte(sampleHandoffYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	repo := filepath.Join(tmp, "repo")
+	if err := os.MkdirAll(filepath.Join(repo, ".trellis"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gardenYAML := `schema_version: "1.0.0"
+maturity: "critical"
+forbidden_globs:
+  - "internal/exports/secret.go"
+protected_paths:
+  - "AGENTS.md"
+  - "internal/exports/kernel/**"
+  - "internal/exports/secret.go"
+`
+	if err := os.WriteFile(filepath.Join(repo, ".trellis", "garden.yaml"), []byte(gardenYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	afkTicket := filepath.Join(tmp, "tkt-afk1.md")
+	writeCustomTicket(t, afkTicket, "tkt-afk1", "AFK", []string{"AGENTS.md", "internal/exports/**", "agents.md"})
+
+	missingModeTicket := filepath.Join(tmp, "tkt-nomode.md")
+	writeCustomTicket(t, missingModeTicket, "tkt-nomode", "", []string{"AGENTS.md", "internal/exports/**"})
+
+	hitlAllowTicket := filepath.Join(tmp, "tkt-hitl1.md")
+	writeCustomTicket(t, hitlAllowTicket, "tkt-hitl1", "HITL", []string{"AGENTS.md", "internal/exports/**", "infra/iam/**"})
+
+	hitlNarrowTicket := filepath.Join(tmp, "tkt-hitl2.md")
+	writeCustomTicket(t, hitlNarrowTicket, "tkt-hitl2", "HITL", []string{"internal/exports/normal.go"})
+
+	// 1. AFK ticket touching protected_paths even when allowlisted -> FAIL (exit 1), HITL remediation, excluded from allowed_files
+	rAFK := gate.CheckBlastRadiusFromInputs(repo, afkTicket, handoffPath, schemasDir(t), "", "", []string{"AGENTS.md"})
+	if rAFK.ExitCode != gate.ExitFail || rAFK.OverallStatus != gate.StatusFail {
+		t.Fatalf("expected AFK protected_paths hit to FAIL (exit 1), got %+v", rAFK)
+	}
+	afkDet := rAFK.Details.(gate.BlastRadiusDetails)
+	if len(afkDet.ProtectedHits) != 1 || afkDet.ProtectedHits[0] != "AGENTS.md" || len(afkDet.AllowedFiles) != 0 {
+		t.Fatalf("expected struct ProtectedHits=[AGENTS.md] and empty AllowedFiles, got %+v", afkDet)
+	}
+	afkDetails := receiptDetailsJSON(t, rAFK)
+	assertJSONStringSlice(t, afkDetails, "forbidden_hits", nil)
+	assertJSONStringSlice(t, afkDetails, "protected_hits", []string{"AGENTS.md"})
+	assertJSONStringSlice(t, afkDetails, "allowed_files", nil)
+	assertJSONStringSlice(t, afkDetails, "violations", nil)
+	if !strings.Contains(strings.Join(rAFK.Remediation, " "), "HITL") {
+		t.Fatalf("expected HITL remediation for AFK protected_paths hit, got %v", rAFK.Remediation)
+	}
+
+	// 2. AFK ticket touching protected_paths NOT in allowlist -> FAIL (exit 1) in protected_hits, not violations
+	afkNarrowTicket := filepath.Join(tmp, "tkt-afk2.md")
+	writeCustomTicket(t, afkNarrowTicket, "tkt-afk2", "AFK", []string{"internal/exports/normal.go"})
+	rAFKNarrow := gate.CheckBlastRadiusFromInputs(repo, afkNarrowTicket, handoffPath, schemasDir(t), "", "", []string{"internal/exports/kernel/core.go"})
+	if rAFKNarrow.ExitCode != gate.ExitFail {
+		t.Fatalf("expected AFK non-allowlisted protected_paths hit to FAIL, got %+v", rAFKNarrow)
+	}
+	afkNarrowDetails := receiptDetailsJSON(t, rAFKNarrow)
+	assertJSONStringSlice(t, afkNarrowDetails, "protected_hits", []string{"internal/exports/kernel/core.go"})
+	assertJSONStringSlice(t, afkNarrowDetails, "allowed_files", nil)
+	assertJSONStringSlice(t, afkNarrowDetails, "violations", nil)
+
+	// 3. Missing execution_mode fails closed just like AFK
+	rMissing := gate.CheckBlastRadiusFromInputs(repo, missingModeTicket, "", "", "", "", []string{"AGENTS.md"})
+	if rMissing.ExitCode != gate.ExitFail {
+		t.Fatalf("expected missing execution_mode protected_paths hit to FAIL closed, got %+v", rMissing)
+	}
+	missingDetails := receiptDetailsJSON(t, rMissing)
+	assertJSONStringSlice(t, missingDetails, "protected_hits", []string{"AGENTS.md"})
+	assertJSONStringSlice(t, missingDetails, "allowed_files", nil)
+
+	// 4. HITL ticket with protected_paths explicitly matched by write_allowlist -> VERIFIED (exit 0) with protected_hits audit record
+	rHITLPass := gate.CheckBlastRadiusFromInputs(repo, hitlAllowTicket, handoffPath, schemasDir(t), "", "", []string{"AGENTS.md"})
+	if rHITLPass.ExitCode != gate.ExitVerified || rHITLPass.OverallStatus != gate.StatusVerified {
+		t.Fatalf("expected HITL allowlisted protected_paths hit to be VERIFIED, got %+v", rHITLPass)
+	}
+	hitlPassDetails := receiptDetailsJSON(t, rHITLPass)
+	assertJSONStringSlice(t, hitlPassDetails, "forbidden_hits", nil)
+	assertJSONStringSlice(t, hitlPassDetails, "protected_hits", []string{"AGENTS.md"})
+	assertJSONStringSlice(t, hitlPassDetails, "allowed_files", []string{"AGENTS.md"})
+	assertJSONStringSlice(t, hitlPassDetails, "violations", nil)
+
+	// 5. Non-protected file on HITL ticket emits deterministic empty [] for protected_hits
+	rClean := gate.CheckBlastRadiusFromInputs(repo, hitlAllowTicket, handoffPath, schemasDir(t), "", "", []string{"internal/exports/normal.go"})
+	if rClean.ExitCode != gate.ExitVerified {
+		t.Fatalf("expected VERIFIED for normal file, got %+v", rClean)
+	}
+	cleanDetails := receiptDetailsJSON(t, rClean)
+	assertJSONStringSlice(t, cleanDetails, "protected_hits", nil)
+
+	// 6. HITL ticket omitting protected_paths from write_allowlist -> FAIL (exit 1) in violations AND recorded in protected_hits
+	rHITLViol := gate.CheckBlastRadiusFromInputs(repo, hitlNarrowTicket, handoffPath, schemasDir(t), "", "", []string{"AGENTS.md"})
+	if rHITLViol.ExitCode != gate.ExitFail {
+		t.Fatalf("expected HITL non-allowlisted protected_paths hit to FAIL, got %+v", rHITLViol)
+	}
+	hitlViolDetails := receiptDetailsJSON(t, rHITLViol)
+	assertJSONStringSlice(t, hitlViolDetails, "protected_hits", []string{"AGENTS.md"})
+	assertJSONStringSlice(t, hitlViolDetails, "allowed_files", nil)
+	assertJSONStringSlice(t, hitlViolDetails, "violations", []string{"AGENTS.md"})
+
+	// 7. Forbidden precedence: forbidden_globs AND handoff forbidden_paths ALWAYS fail in forbidden_hits (not protected_hits) even on HITL
+	rForbOverlap := gate.CheckBlastRadiusFromInputs(repo, hitlAllowTicket, handoffPath, schemasDir(t), "", "", []string{"internal/exports/secret.go", "infra/iam/policy.tf"})
+	if rForbOverlap.ExitCode != gate.ExitFail {
+		t.Fatalf("expected HITL forbidden overlap to FAIL, got %+v", rForbOverlap)
+	}
+	forbDetails := receiptDetailsJSON(t, rForbOverlap)
+	assertJSONStringSlice(t, forbDetails, "forbidden_hits", []string{"infra/iam/policy.tf", "internal/exports/secret.go"})
+	assertJSONStringSlice(t, forbDetails, "protected_hits", nil)
+	assertJSONStringSlice(t, forbDetails, "allowed_files", nil)
+	assertJSONStringSlice(t, forbDetails, "violations", nil)
+
+	// 8. Case-sensitive protected_paths: lowercase agents.md does not match AGENTS.md
+	rCase := gate.CheckBlastRadiusFromInputs(repo, afkTicket, handoffPath, schemasDir(t), "", "", []string{"agents.md"})
+	if rCase.ExitCode != gate.ExitVerified {
+		t.Fatalf("expected VERIFIED for non-matching case agents.md on AFK ticket, got %+v", rCase)
+	}
+
+	// 9. CLI invocation enforces protected_paths for AFK (exit 1) and HITL (exit 0)
+	if code := run([]string{"blast-radius", "--repo", repo, "--ticket", afkTicket, "--handoff", handoffPath, "--schemas", schemasDir(t), "--changed-files", "AGENTS.md"}); code != gate.ExitFail {
+		t.Fatalf("expected CLI exit 1 for AFK protected_paths hit, got %d", code)
+	}
+	if code := run([]string{"blast-radius", "--repo", repo, "--ticket", hitlAllowTicket, "--handoff", handoffPath, "--schemas", schemasDir(t), "--changed-files", "AGENTS.md"}); code != gate.ExitVerified {
+		t.Fatalf("expected CLI exit 0 for HITL allowlisted protected_paths hit, got %d", code)
+	}
+
+	// 10. Malformed protected_paths in garden.yaml -> INCONCLUSIVE (exit 2)
+	for _, mc := range []struct {
+		name string
+		yaml string
+	}{
+		{"null", "schema_version: \"1.0.0\"\nmaturity: \"critical\"\nprotected_paths: null\n"},
+		{"blank", "schema_version: \"1.0.0\"\nmaturity: \"critical\"\nprotected_paths:\n  - \"  \"\n"},
+	} {
+		badRepo := filepath.Join(tmp, "bad-br-"+mc.name)
+		if err := os.MkdirAll(filepath.Join(badRepo, ".trellis"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(badRepo, ".trellis", "garden.yaml"), []byte(mc.yaml), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		rInc := gate.CheckBlastRadiusFromInputs(badRepo, hitlAllowTicket, handoffPath, schemasDir(t), "", "", []string{"AGENTS.md"})
+		if rInc.ExitCode != gate.ExitInconclusive || rInc.OverallStatus != gate.StatusInconclusive {
+			t.Fatalf("expected INCONCLUSIVE (exit 2) for malformed %s, got %+v", mc.name, rInc)
+		}
 	}
 }
