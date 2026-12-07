@@ -9,8 +9,12 @@ import (
 
 // CheckDiffIntegrityFromInputs loads diff text from diffFile or git diff and runs Certance G2.
 func CheckDiffIntegrityFromInputs(repoDir, baseRef, headRef, diffFile string) Receipt {
+	cfg, err := loadGardenGateConfig(repoDir)
+	if err != nil {
+		return inconclusiveReceipt("diff-integrity", "", "", err.Error())
+	}
+
 	var diffText string
-	var err error
 	baseSHA := ""
 	headSHA := ""
 
@@ -30,12 +34,12 @@ func CheckDiffIntegrityFromInputs(repoDir, baseRef, headRef, diffFile string) Re
 		}
 		headSHA = gitdiff.ResolveCommitSHA(repoDir, headRef)
 	}
-	return CheckDiffIntegrity(diffText, baseSHA, headSHA)
+	return checkDiffIntegrityWithProtected(diffText, baseSHA, headSHA, cfg.ProtectedPaths)
 }
 
 // CheckBlastRadiusFromInputs resolves changed files from explicit list or git diff and runs Certance G5.
 func CheckBlastRadiusFromInputs(repoDir, ticketPath, handoffPath, schemaDir, baseRef, headRef string, explicitFiles []string) Receipt {
-	extraForbidden, err := loadGardenForbiddenGlobs(repoDir)
+	cfg, err := loadGardenGateConfig(repoDir)
 	if err != nil {
 		return inconclusiveReceipt("blast-radius", "", "", err.Error())
 	}
@@ -53,7 +57,10 @@ func CheckBlastRadiusFromInputs(repoDir, ticketPath, handoffPath, schemaDir, bas
 		}
 		headSHA = gitdiff.ResolveCommitSHA(repoDir, headRef)
 	}
-	return checkBlastRadiusWithForbidden(ticketPath, handoffPath, schemaDir, files, extraForbidden, baseSHA, headSHA)
+	return checkBlastRadiusWithConfig(ticketPath, handoffPath, schemaDir, files, blastRadiusConfig{
+		extraForbiddenGlobs: cfg.ForbiddenGlobs,
+		protectedPaths:      cfg.ProtectedPaths,
+	}, baseSHA, headSHA)
 }
 
 // CheckDecisionCoverageWithGit resolves HEAD SHA if available and runs active DEC-xxx coverage.

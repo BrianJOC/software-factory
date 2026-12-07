@@ -32,8 +32,27 @@ Avoid disabling governance on quick one-off MVPs by matching rigor to lifecycle 
 
 > **State Backend Caveat:** Object stores without S3 Object Versioning (e.g., Cloudflare R2) work for `mvp` state or append-only SQLite WAL backups, but `maintained` and `critical` Terraform/OpenTofu state should use a versioned S3-compatible backend (`use_lockfile = true` with `s3:DeleteObject` scoped strictly to `*.tflock`) or scheduled immutable state snapshots.
 
+## Layer 3 Verification Ladder & Model Retirement Triggers
+
+Escalate Layer 3 verification above unit tests and static boundary checks only when the failure mode justifies the ongoing maintenance cost:
+
+| Layer 3 Tier | Default Policy | Scope & Coupling Requirement |
+| :--- | :--- | :--- |
+| **DB / Transactional Invariants + Property / Contract Fuzzing** | Default floor (`maintained`, `critical`) | Run generative property, schema, and transactional invariant checks directly against production code and real state stores |
+| **Bounded State-Machine Model Checking + Differential / Trace Replay** | Selective escalation (`critical` only) | Restrict to narrow, high-risk state machines (e.g., concurrency, consensus, ledger transitions) and strictly couple model checking to differential or trace replay against the real binary |
+| **Narrowly Scoped Machine-Checked Proofs (Interactive Theorem Proving)** | Explicit **no-go default** for routine automated loops | Reserve strictly for small, stable, high-consequence kernels where formal assurance outweighs proof-maintenance overhead |
+
+### Model Retirement Triggers
+
+Retire and delete formal models or executable specs rather than leaving unexecuted specs rotting in-tree whenever any of the following holds:
+1. **Eliminated or absorbed failure mode:** The guarded defect class is removed structurally or absorbed into a verified, safe-by-construction primitive.
+2. **Negative defect yield vs. maintenance cost:** Spec maintenance exceeds implementation work or catches zero defects across a review window.
+3. **Broken binary coupling:** Trace replay or differential checks against the live binary are bypassed or no longer executable in CI.
+
 ## Sensor Hygiene Before Enabling Gates
 
 1. Run the existing test suite twice consecutively; any non-deterministic test must be fixed or quarantined before entering automated merge gates.
 2. Confirm test runs execute `> 0` assertions (guard against silent zero-test exit-0 runs).
 3. Write `feature-map.md` entries from the user's perspective (routes, ARIA/role selectors, expected state, reset step)—omit internal file paths so runtime verification stays decoupled from refactors.
+4. **Planted-Mutant Negative Controls:** Before wiring a new gate or invariant into CI, inject a deliberate fault into the target artifact and confirm the sensor fails as expected.
+5. **Reachability Witnesses:** Require at least one concrete positive witness trace reaching each guarded state or transition so safety invariants cannot pass vacuously.

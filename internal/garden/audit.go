@@ -466,19 +466,25 @@ func findBoundaryConfig(root string) string {
 		}
 	}
 	nestedNames := map[string]bool{
-		".ansible-lint":  true,
-		".yamllint":      true,
-		".yamllint.yml":  true,
-		".tflint.hcl":    true,
-		"trivy.yaml":     true,
-		".checkov.yaml":  true,
-		".checkov.yml":   true,
-		".hadolint.yaml": true,
-		".squawk.toml":   true,
+		"tach.toml":                true,
+		".golangci.yml":            true,
+		".golangci.yaml":           true,
+		".dependency-cruiser.js":   true,
+		".dependency-cruiser.cjs":  true,
+		".dependency-cruiser.json": true,
+		".ansible-lint":            true,
+		".yamllint":                true,
+		".yamllint.yml":            true,
+		".tflint.hcl":              true,
+		"trivy.yaml":               true,
+		".checkov.yaml":            true,
+		".checkov.yml":             true,
+		".hadolint.yaml":           true,
+		".squawk.toml":             true,
 	}
 	var hits []string
-	walkBounded(root, 2, func(rel string, d fs.DirEntry) error {
-		if !d.IsDir() && nestedNames[d.Name()] {
+	walkBounded(root, 3, func(rel string, d fs.DirEntry) error {
+		if !d.IsDir() && (nestedNames[d.Name()] || strings.HasSuffix(rel, "/internal/arch_test.go")) {
 			hits = append(hits, rel)
 		}
 		if d.IsDir() && d.Name() == "policy" && hasFilesWithExt(filepath.Join(root, filepath.FromSlash(rel)), ".rego") {
@@ -501,7 +507,7 @@ func findToolchainPin(root string) string {
 	}
 	var hits []string
 	walkBounded(root, 2, func(rel string, d fs.DirEntry) error {
-		if !d.IsDir() && (d.Name() == ".terraform.lock.hcl" || d.Name() == "requirements.yml") {
+		if !d.IsDir() && (d.Name() == ".terraform.lock.hcl" || d.Name() == "requirements.yml" || d.Name() == "uv.lock") {
 			hits = append(hits, rel)
 		}
 		return nil

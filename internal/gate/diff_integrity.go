@@ -107,6 +107,10 @@ type DiffIntegrityDetails struct {
 
 // CheckDiffIntegrity inspects a unified diff for weakened tests, skips, suppressions, and IaC regressions.
 func CheckDiffIntegrity(diffText, baseSHA, headSHA string) Receipt {
+	return checkDiffIntegrityWithProtected(diffText, baseSHA, headSHA, nil)
+}
+
+func checkDiffIntegrityWithProtected(diffText, baseSHA, headSHA string, protectedPaths []string) Receipt {
 	files := gitdiff.ParseUnifiedDiff(diffText)
 	details := DiffIntegrityDetails{
 		FilesInspected:    len(files),
@@ -121,12 +125,15 @@ func CheckDiffIntegrity(diffText, baseSHA, headSHA string) Receipt {
 	var policyFiles []string
 
 	for _, f := range files {
-		isPolicy := isPolicyOrLinterConfig(f.Path)
+		isPolicy := isPolicyOrLinterConfig(f.Path) || matchesProtectedPaths(f.Path, protectedPaths)
 		isTest := isTestFile(f.Path)
+		isDoc := isDocFile(f.Path)
 		if isPolicy {
 			policyFiles = append(policyFiles, f.Path)
 		} else if isTest {
 			testFiles = append(testFiles, f.Path)
+		} else if isDoc {
+			// Documentation-only edits do not set hasProdChanges.
 		} else if f.Path != "" {
 			hasProdChanges = true
 		}
@@ -397,10 +404,7 @@ func isTestFile(p string) bool {
 }
 
 func isPolicyOrLinterConfig(p string) bool {
-	norm := strings.ToLower(filepath.ToSlash(strings.TrimSpace(p)))
-	for strings.HasPrefix(norm, "./") {
-		norm = strings.TrimPrefix(norm, "./")
-	}
+	norm := strings.ToLower(normalizePathCasePreserving(p))
 	if norm == "" {
 		return false
 	}
@@ -421,6 +425,9 @@ func isPolicyOrLinterConfig(p string) bool {
 	case "codeowners", ".github/codeowners", ".trellis/garden.yaml", "constraints.md", "internal/arch_test.go":
 		return true
 	}
+	if strings.HasSuffix(norm, "/internal/arch_test.go") {
+		return true
+	}
 	if gitdiff.MatchGlob(".github/workflows/*.yml", norm) || gitdiff.MatchGlob(".github/workflows/*.yaml", norm) {
 		return true
 	}
@@ -428,6 +435,71 @@ func isPolicyOrLinterConfig(p string) bool {
 		return true
 	}
 	return false
+}
+
+func normalizePathCasePreserving(p string) string {
+	norm := filepath.ToSlash(strings.TrimSpace(p))
+	for strings.HasPrefix(norm, "./") {
+		norm = strings.TrimPrefix(norm, "./")
+	}
+	return norm
+}
+
+func matchesProtectedPaths(p string, protectedPaths []string) bool {
+	if len(protectedPaths) == 0 {
+		return false
+	}
+	rawNorm := normalizePathCasePreserving(p)
+	if rawNorm == "" {
+		return false
+	}
+	for _, pat := range protectedPaths {
+		trimmed := strings.TrimSpace(pat)
+		if trimmed == "" {
+			continue
+		}
+		if gitdiff.MatchGlob(trimmed, rawNorm) {
+			return true
+		}
+	}
+	return false
+}
+
+func isDocFile(p string) bool {
+	norm := strings.ToLower(normalizePathCasePreserving(p))
+	if norm == "" {
+		return false
+	}
+	base := filepath.Base(norm)
+	if base == "." || base == "/" {
+		return false
+	}
+	if base == "license" || base == "notice" || base == "changelog" || strings.HasPrefix(base, "license.") {
+		return true
+	}
+	ext := filepath.Ext(base)
+	if len(base) <= len(ext) {
+		return false
+	}
+	switch ext {
+	case ".md", ".mdx", ".rst", ".adoc":
+		return true
+	case ".txt":
+		if isBuildOrDependencyTxt(base) {
+			return false
+		}
+		return true
+	default:
+		return false
+	}
+}
+
+func isBuildOrDependencyTxt(base string) bool {
+	if base == "requirements.txt" || base == "constraints.txt" || base == "cmakelists.txt" {
+		return true
+	}
+	return strings.HasPrefix(base, "requirements-") || strings.HasPrefix(base, "requirements_") ||
+		strings.HasPrefix(base, "constraints-") || strings.HasPrefix(base, "constraints_")
 }
 
 func isAnsibleTaskFile(p string) bool {

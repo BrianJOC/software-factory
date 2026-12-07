@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/BrianJOC/software-factory/internal/yamlparse"
 )
@@ -29,6 +30,7 @@ type GardenConfig struct {
 	SchemaVersion          string         `json:"schema_version"`
 	Maturity               string         `json:"maturity"`
 	ForbiddenGlobs         []string       `json:"forbidden_globs,omitempty"`
+	ProtectedPaths         []string       `json:"protected_paths,omitempty"`
 	ProtectedResourceTypes []string       `json:"protected_resource_types,omitempty"`
 	Waivers                []GardenWaiver `json:"waivers,omitempty"`
 }
@@ -57,6 +59,9 @@ func LoadGardenConfig(root string) (GardenConfig, bool, error) {
 	if err != nil {
 		return GardenConfig{}, true, fmt.Errorf("parse %s: %w", cfgPath, err)
 	}
+	if err := validateProtectedPaths(parsed, cfgPath); err != nil {
+		return GardenConfig{}, true, err
+	}
 	encoded, err := json.Marshal(parsed)
 	if err != nil {
 		return GardenConfig{}, true, fmt.Errorf("marshal %s: %w", cfgPath, err)
@@ -72,4 +77,29 @@ func LoadGardenConfig(root string) (GardenConfig, bool, error) {
 		return GardenConfig{}, true, fmt.Errorf("invalid maturity %q in %s (expected mvp, maintained, or critical)", cfg.Maturity, cfgPath)
 	}
 	return cfg, true, nil
+}
+
+func validateProtectedPaths(parsed any, cfgPath string) error {
+	doc, ok := parsed.(map[string]any)
+	if !ok {
+		return nil
+	}
+	raw, exists := doc["protected_paths"]
+	if !exists {
+		return nil
+	}
+	list, ok := raw.([]any)
+	if !ok {
+		return fmt.Errorf("invalid protected_paths in %s: expected array of non-empty strings", cfgPath)
+	}
+	for i, item := range list {
+		s, ok := item.(string)
+		if !ok {
+			return fmt.Errorf("invalid protected_paths[%d] in %s: expected non-empty string", i, cfgPath)
+		}
+		if strings.TrimSpace(s) == "" {
+			return fmt.Errorf("invalid protected_paths[%d] in %s: must not be blank or whitespace-only", i, cfgPath)
+		}
+	}
+	return nil
 }

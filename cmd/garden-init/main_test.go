@@ -498,3 +498,362 @@ func mustWrite(t *testing.T, path, content string) {
 		t.Fatal(err)
 	}
 }
+
+func TestGardenConfigProtectedPathsAndSchema(t *testing.T) {
+	setupReadyRepo := func(t *testing.T) string {
+		t.Helper()
+		tmp := t.TempDir()
+		mustWrite(t, filepath.Join(tmp, "go.mod"), "module sample\n\ngo 1.24\n")
+		mustWrite(t, filepath.Join(tmp, "AGENTS.md"), "# AGENTS.md\n\n- test: go test ./...\n")
+		mustWrite(t, filepath.Join(tmp, "constraints.md"), "# constraints\n")
+		mustWrite(t, filepath.Join(tmp, "internal/arch_test.go"), "package internal_test\n")
+		mustWrite(t, filepath.Join(tmp, ".github/workflows/ci.yml"), "name: CI\n")
+		mustWrite(t, filepath.Join(tmp, ".gitignore"), ".env\n")
+		for _, d := range []string{".trellis/handoffs", ".trellis/tickets", ".trellis/verdicts", ".trellis/postmortems"} {
+			if err := os.MkdirAll(filepath.Join(tmp, d), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return tmp
+	}
+
+	t.Run("schema_contract_and_valid_protected_paths", func(t *testing.T) {
+		schemaPath, err := filepath.Abs("../../schemas/garden-config.schema.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		rawSchema, err := os.ReadFile(schemaPath)
+		if err != nil {
+			t.Fatalf("read schema: %v", err)
+		}
+		var schemaDoc map[string]any
+		if err := json.Unmarshal(rawSchema, &schemaDoc); err != nil {
+			t.Fatalf("parse schema JSON: %v", err)
+		}
+		if ap, ok := schemaDoc["additionalProperties"].(bool); !ok || ap {
+			t.Fatalf("expected additionalProperties=false, got %v", schemaDoc["additionalProperties"])
+		}
+		reqRaw, ok := schemaDoc["required"].([]any)
+		if !ok || len(reqRaw) != 2 || reqRaw[0] != "schema_version" || reqRaw[1] != "maturity" {
+			t.Fatalf("expected required=[schema_version, maturity], got %v", schemaDoc["required"])
+		}
+		props, ok := schemaDoc["properties"].(map[string]any)
+		if !ok {
+			t.Fatalf("expected properties map in schema")
+		}
+		ppSchema, ok := props["protected_paths"].(map[string]any)
+		if !ok {
+			t.Fatalf("expected protected_paths property in schemas/garden-config.schema.json")
+		}
+		if ppSchema["type"] != "array" {
+			t.Fatalf("expected protected_paths.type=array, got %v", ppSchema["type"])
+		}
+		itemsSchema, ok := ppSchema["items"].(map[string]any)
+		if !ok || itemsSchema["type"] != "string" || itemsSchema["minLength"] != float64(1) {
+			t.Fatalf("expected protected_paths.items={type:string, minLength:1}, got %v", ppSchema["items"])
+		}
+
+		tmp := setupReadyRepo(t)
+		mustWrite(t, filepath.Join(tmp, ".trellis/garden.yaml"), strings.Join([]string{
+			`schema_version: "1.0.0"`,
+			`maturity: "maintained"`,
+			`protected_paths:`,
+			`  - "specs/invariants/**"`,
+			`  - "pkg/Auth/**"`,
+		}, "\n")+"\n")
+
+		cfg, found, err := garden.LoadGardenConfig(tmp)
+		if err != nil || !found {
+			t.Fatalf("LoadGardenConfig valid protected_paths: found=%v err=%v", found, err)
+		}
+		if len(cfg.ProtectedPaths) != 2 || cfg.ProtectedPaths[0] != "specs/invariants/**" || cfg.ProtectedPaths[1] != "pkg/Auth/**" {
+			t.Fatalf("expected cfg.ProtectedPaths=[specs/invariants/** pkg/Auth/**], got %v", cfg.ProtectedPaths)
+		}
+		rawCfg, err := json.Marshal(cfg)
+		if err != nil {
+			t.Fatalf("marshal cfg: %v", err)
+		}
+		var decoded map[string]any
+		if err := json.Unmarshal(rawCfg, &decoded); err != nil {
+			t.Fatalf("unmarshal cfg: %v", err)
+		}
+		for k := range decoded {
+			if _, allowed := props[k]; !allowed {
+				t.Fatalf("marshaled GardenConfig key %q violates schema additionalProperties: false", k)
+			}
+		}
+		rawPP, ok := decoded["protected_paths"].([]any)
+		if !ok || len(rawPP) != 2 || rawPP[0] != "specs/invariants/**" || rawPP[1] != "pkg/Auth/**" {
+			t.Fatalf("expected protected_paths in marshaled GardenConfig, got %v", decoded["protected_paths"])
+		}
+		for i, item := range rawPP {
+			s, ok := item.(string)
+			if !ok || len([]rune(s)) < 1 {
+				t.Fatalf("protected_paths[%d] violates schema items constraint: %v", i, item)
+			}
+		}
+
+		r := garden.AuditGarden(tmp)
+		if r.OverallStatus != garden.AuditReady || r.ExitCode != 0 {
+			t.Fatalf("expected READY with valid protected_paths, got %+v", r)
+		}
+		if code := run([]string{"audit", "--target", tmp, "--json"}); code != 0 {
+			t.Fatalf("CLI garden-init audit exit=%d, want 0", code)
+		}
+	})
+
+	t.Run("missing_omitted_and_empty_protected_paths_succeed", func(t *testing.T) {
+		tmpMissing := t.TempDir()
+		cfg, found, err := garden.LoadGardenConfig(tmpMissing)
+		if err != nil || found || len(cfg.ProtectedPaths) != 0 {
+			t.Fatalf("missing garden.yaml: found=%v protected=%v err=%v", found, cfg.ProtectedPaths, err)
+		}
+		if raw, _ := json.Marshal(cfg); strings.Contains(string(raw), "protected_paths") {
+			t.Fatalf("expected omitted protected_paths in JSON, got %s", string(raw))
+		}
+
+		tmpOmitted := t.TempDir()
+		mustWrite(t, filepath.Join(tmpOmitted, ".trellis/garden.yaml"), "schema_version: \"1.0.0\"\nmaturity: \"maintained\"\n")
+		cfg, found, err = garden.LoadGardenConfig(tmpOmitted)
+		if err != nil || !found || len(cfg.ProtectedPaths) != 0 {
+			t.Fatalf("omitted protected_paths: found=%v protected=%v err=%v", found, cfg.ProtectedPaths, err)
+		}
+		if raw, _ := json.Marshal(cfg); strings.Contains(string(raw), "protected_paths") {
+			t.Fatalf("expected omitted protected_paths in JSON, got %s", string(raw))
+		}
+
+		tmpEmpty := t.TempDir()
+		mustWrite(t, filepath.Join(tmpEmpty, ".trellis/garden.yaml"), "schema_version: \"1.0.0\"\nmaturity: \"maintained\"\nprotected_paths: []\n")
+		cfg, found, err = garden.LoadGardenConfig(tmpEmpty)
+		if err != nil || !found || len(cfg.ProtectedPaths) != 0 {
+			t.Fatalf("empty protected_paths []: found=%v protected=%v err=%v", found, cfg.ProtectedPaths, err)
+		}
+		if raw, _ := json.Marshal(cfg); strings.Contains(string(raw), "protected_paths") {
+			t.Fatalf("expected empty protected_paths omitted via omitempty, got %s", string(raw))
+		}
+	})
+
+	t.Run("malformed_and_blank_protected_paths_fail_closed", func(t *testing.T) {
+		cases := []struct {
+			name string
+			yaml string
+		}{
+			{
+				name: "explicit_null",
+				yaml: "schema_version: \"1.0.0\"\nmaturity: \"maintained\"\nprotected_paths: null\n",
+			},
+			{
+				name: "empty_block_null",
+				yaml: "schema_version: \"1.0.0\"\nmaturity: \"maintained\"\nprotected_paths:\n",
+			},
+			{
+				name: "scalar_string",
+				yaml: "schema_version: \"1.0.0\"\nmaturity: \"maintained\"\nprotected_paths: \"specs/invariants/**\"\n",
+			},
+			{
+				name: "scalar_bool",
+				yaml: "schema_version: \"1.0.0\"\nmaturity: \"maintained\"\nprotected_paths: true\n",
+			},
+			{
+				name: "object_value",
+				yaml: "schema_version: \"1.0.0\"\nmaturity: \"maintained\"\nprotected_paths: {}\n",
+			},
+			{
+				name: "non_string_int_item",
+				yaml: "schema_version: \"1.0.0\"\nmaturity: \"maintained\"\nprotected_paths:\n  - 123\n",
+			},
+			{
+				name: "non_string_bool_item",
+				yaml: "schema_version: \"1.0.0\"\nmaturity: \"maintained\"\nprotected_paths:\n  - true\n",
+			},
+			{
+				name: "non_string_null_item",
+				yaml: "schema_version: \"1.0.0\"\nmaturity: \"maintained\"\nprotected_paths:\n  - null\n",
+			},
+			{
+				name: "empty_string_item",
+				yaml: "schema_version: \"1.0.0\"\nmaturity: \"maintained\"\nprotected_paths:\n  - \"\"\n",
+			},
+			{
+				name: "whitespace_only_item",
+				yaml: "schema_version: \"1.0.0\"\nmaturity: \"maintained\"\nprotected_paths:\n  - \"   \\t  \"\n",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				tmp := setupReadyRepo(t)
+				mustWrite(t, filepath.Join(tmp, ".trellis/garden.yaml"), tc.yaml)
+
+				if _, _, err := garden.LoadGardenConfig(tmp); err == nil {
+					t.Fatalf("%s: expected LoadGardenConfig error, got nil", tc.name)
+				}
+				r := garden.AuditGarden(tmp)
+				if r.OverallStatus != garden.AuditInconclusive || r.ExitCode != 2 {
+					t.Fatalf("%s: expected INCONCLUSIVE exit 2, got %+v", tc.name, r)
+				}
+				assertCheckStatusAndSeverity(t, r, "garden_config", "FAIL", "required")
+				if code := run([]string{"audit", "--target", tmp, "--json"}); code != 2 {
+					t.Fatalf("%s: CLI garden-init audit exit=%d, want 2", tc.name, code)
+				}
+			})
+		}
+	})
+}
+
+func TestPolyglotBoundaryAndToolchainDiscovery(t *testing.T) {
+	setupMaintainedBase := func(t *testing.T) string {
+		t.Helper()
+		tmp := t.TempDir()
+		mustWrite(t, filepath.Join(tmp, "go.mod"), "module polyglot\n\ngo 1.24\n")
+		mustWrite(t, filepath.Join(tmp, "AGENTS.md"), "# AGENTS.md\n\n- test: go test ./...\n")
+		mustWrite(t, filepath.Join(tmp, "constraints.md"), "# constraints\n")
+		mustWrite(t, filepath.Join(tmp, ".github/workflows/ci.yml"), "name: CI\n")
+		mustWrite(t, filepath.Join(tmp, ".gitignore"), ".env\n.claude/settings.local.json\n")
+		mustWrite(t, filepath.Join(tmp, "feature-map.md"), "# feature-map\n")
+		mustWrite(t, filepath.Join(tmp, ".github/CODEOWNERS"), "/.github/workflows/ @org/sec\n/.trellis/garden.yaml @org/platform\n")
+		for _, d := range []string{".trellis/handoffs", ".trellis/tickets", ".trellis/verdicts", ".trellis/postmortems"} {
+			if err := os.MkdirAll(filepath.Join(tmp, d), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return tmp
+	}
+
+	t.Run("nested_go_arch_test_depth_2_and_depth_3", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			rel  string
+		}{
+			{name: "depth_2", rel: "services/internal/arch_test.go"},
+			{name: "depth_3", rel: "apps/api/internal/arch_test.go"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				tmp := setupMaintainedBase(t)
+				mustWrite(t, filepath.Join(tmp, filepath.FromSlash(tc.rel)), "package internal_test\n")
+				r := garden.AuditGardenWithOptions(tmp, garden.AuditOptions{Maturity: garden.MaturityMaintained})
+				if r.OverallStatus != garden.AuditReady || r.ExitCode != 0 {
+					t.Fatalf("%s: expected READY, got %+v", tc.rel, r)
+				}
+				chk := assertCheckStatusAndSeverity(t, r, "layer2_boundary", "PASS", "required")
+				wantDetail := "boundary config found: " + tc.rel
+				if chk.Detail != wantDetail {
+					t.Fatalf("got detail %q, want %q", chk.Detail, wantDetail)
+				}
+			})
+		}
+
+		// Depth 4 and skipWalkDirs must remain excluded.
+		for _, rel := range []string{
+			"a/b/c/internal/arch_test.go",
+			"vendor/svc/internal/arch_test.go",
+		} {
+			tmp := setupMaintainedBase(t)
+			mustWrite(t, filepath.Join(tmp, filepath.FromSlash(rel)), "package internal_test\n")
+			r := garden.AuditGardenWithOptions(tmp, garden.AuditOptions{Maturity: garden.MaturityMaintained})
+			assertCheckStatusAndSeverity(t, r, "layer2_boundary", "FAIL", "required")
+		}
+	})
+
+	t.Run("rejects_bare_and_non_internal_arch_test", func(t *testing.T) {
+		for _, rel := range []string{
+			"arch_test.go",
+			"foo/arch_test.go",
+			"pkg/cpu/arch_test.go",
+			"pkg/myinternal/arch_test.go",
+		} {
+			t.Run(rel, func(t *testing.T) {
+				tmp := setupMaintainedBase(t)
+				mustWrite(t, filepath.Join(tmp, filepath.FromSlash(rel)), "package arch_test\n")
+				r := garden.AuditGardenWithOptions(tmp, garden.AuditOptions{Maturity: garden.MaturityMaintained})
+				if r.OverallStatus != garden.AuditGapsFound || r.ExitCode != 1 {
+					t.Fatalf("%s: expected GAPS_FOUND, got %+v", rel, r)
+				}
+				assertCheckStatusAndSeverity(t, r, "layer2_boundary", "FAIL", "required")
+			})
+		}
+	})
+
+	t.Run("nested_polyglot_linter_configs_and_precedence", func(t *testing.T) {
+		for _, rel := range []string{
+			"python/tach.toml",
+			"services/.golangci.yml",
+			"services/.golangci.yaml",
+			"web/.dependency-cruiser.js",
+			"web/.dependency-cruiser.cjs",
+			"web/.dependency-cruiser.json",
+		} {
+			t.Run(rel, func(t *testing.T) {
+				tmp := setupMaintainedBase(t)
+				mustWrite(t, filepath.Join(tmp, filepath.FromSlash(rel)), "# config\n")
+				r := garden.AuditGardenWithOptions(tmp, garden.AuditOptions{Maturity: garden.MaturityMaintained})
+				if r.OverallStatus != garden.AuditReady || r.ExitCode != 0 {
+					t.Fatalf("%s: expected READY, got %+v", rel, r)
+				}
+				chk := assertCheckStatusAndSeverity(t, r, "layer2_boundary", "PASS", "required")
+				wantDetail := "boundary config found: " + rel
+				if chk.Detail != wantDetail {
+					t.Fatalf("got detail %q, want %q", chk.Detail, wantDetail)
+				}
+			})
+		}
+
+		// Deterministic lexicographical sorting across nested hits.
+		tmpLex := setupMaintainedBase(t)
+		mustWrite(t, filepath.Join(tmpLex, "web/.dependency-cruiser.js"), "module.exports = {}\n")
+		mustWrite(t, filepath.Join(tmpLex, "python/tach.toml"), "source_root = '.'\n")
+		rLex := garden.AuditGardenWithOptions(tmpLex, garden.AuditOptions{Maturity: garden.MaturityMaintained})
+		chkLex := assertCheckStatusAndSeverity(t, rLex, "layer2_boundary", "PASS", "required")
+		if chkLex.Detail != "boundary config found: python/tach.toml" {
+			t.Fatalf("expected deterministic lexicographical first hit python/tach.toml, got %q", chkLex.Detail)
+		}
+
+		// Root candidate precedence over nested hit.
+		mustWrite(t, filepath.Join(tmpLex, "tach.toml"), "source_root = '.'\n")
+		rRoot := garden.AuditGardenWithOptions(tmpLex, garden.AuditOptions{Maturity: garden.MaturityMaintained})
+		chkRoot := assertCheckStatusAndSeverity(t, rRoot, "layer2_boundary", "PASS", "required")
+		if chkRoot.Detail != "boundary config found: tach.toml" {
+			t.Fatalf("expected root candidate tach.toml precedence, got %q", chkRoot.Detail)
+		}
+	})
+
+	t.Run("nested_uv_lock_depth_1_2_and_depth_3_exclusion", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			rel  string
+		}{
+			{name: "depth_1", rel: "python/uv.lock"},
+			{name: "depth_2", rel: "services/python/uv.lock"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				tmp := setupMaintainedBase(t)
+				mustWrite(t, filepath.Join(tmp, "internal/arch_test.go"), "package internal_test\n")
+				mustWrite(t, filepath.Join(tmp, filepath.FromSlash(tc.rel)), "version = 1\n")
+				r := garden.AuditGardenWithOptions(tmp, garden.AuditOptions{Maturity: garden.MaturityCritical})
+				if r.OverallStatus != garden.AuditReady || r.ExitCode != 0 {
+					t.Fatalf("%s: expected critical READY, got %+v", tc.rel, r)
+				}
+				chk := assertCheckStatusAndSeverity(t, r, "toolchain_pinned", "PASS", "required")
+				wantDetail := "pinned toolchain: " + tc.rel
+				if chk.Detail != wantDetail {
+					t.Fatalf("got detail %q, want %q", chk.Detail, wantDetail)
+				}
+			})
+		}
+
+		for _, rel := range []string{
+			"a/b/c/uv.lock",
+			".venv/uv.lock",
+		} {
+			t.Run("excluded_"+rel, func(t *testing.T) {
+				tmp := setupMaintainedBase(t)
+				mustWrite(t, filepath.Join(tmp, "internal/arch_test.go"), "package internal_test\n")
+				mustWrite(t, filepath.Join(tmp, filepath.FromSlash(rel)), "version = 1\n")
+				r := garden.AuditGardenWithOptions(tmp, garden.AuditOptions{Maturity: garden.MaturityCritical})
+				if r.OverallStatus != garden.AuditGapsFound || r.ExitCode != 1 {
+					t.Fatalf("%s: expected critical GAPS_FOUND, got %+v", rel, r)
+				}
+				assertCheckStatusAndSeverity(t, r, "toolchain_pinned", "FAIL", "required")
+			})
+		}
+	})
+}

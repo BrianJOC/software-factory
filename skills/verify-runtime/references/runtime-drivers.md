@@ -21,3 +21,8 @@
 1. **Out-of-band execution:** Verification commands must evaluate the target commit SHA from outside the builder's write path.
 2. **Flaky tests are broken sensors:** Do not retry blindly until a fluke pass; flag nondeterministic checks as `INCONCLUSIVE` and open a stabilization task.
 3. **Commit binding:** Every receipt must record `commit_sha` and `receipt_sha256`; any subsequent edit invalidates prior runtime proof.
+
+### Verification Soundness Controls
+
+4. **Planted-Mutant Negative Controls:** Deliberately inject at least one known defect into the target artifact and observe every new verifier, contract check, or invariant fail on the broken behavior before trusting a passing run.
+5. **Reachability Witnesses:** Capture at least one concrete positive execution trace proving each guarded state or transition is actually reachable, ruling out vacuous satisfaction of a safety invariant.
