@@ -380,3 +380,101 @@ handoff_contract:
 		t.Fatalf("expected short recipe infra-change fresh start at intake, got %+v err=%v", st2, err)
 	}
 }
+
+func TestTier2StandardIncludesSkepticAndRespectsHITL(t *testing.T) {
+	tmp := t.TempDir()
+	handoff := `schema_version: "1.0.0"
+handoff_id: "HND-2026-0100"
+effort_sizing:
+  tier: "tier-2-standard"
+specification:
+  spec_path: "docs/specs/spec.md"
+  spec_hash: "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+handoff_contract:
+  next_recipe: ".trellis/recipes/tier-2-standard.recipe.yaml"
+`
+	hitlTicket := `---
+id: "tkt-hitl"
+status: "open"
+execution_mode: "HITL"
+priority: 1
+dependencies: []
+---
+# HITL protected path change
+`
+	for _, dir := range []string{".trellis/handoffs", ".trellis/tickets", "docs/specs"} {
+		if err := os.MkdirAll(filepath.Join(tmp, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(tmp, ".trellis/handoffs/handoff.yaml"), []byte(handoff), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "docs/specs/spec.md"), []byte("# Spec\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, ".trellis/tickets/tkt-hitl.md"), []byte(hitlTicket), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := runner.Start(runner.RunOptions{
+		RepoDir: tmp,
+		RunID:   "t2-skeptic",
+		Mode:    runner.ModeInteractive,
+	})
+	if err != nil {
+		t.Fatalf("Start failed: %v", err)
+	}
+	if st.CurrentStageID != "spec_approval_gate" {
+		t.Fatalf("expected spec_approval_gate, got %s", st.CurrentStageID)
+	}
+	if _, err := runner.Approve(tmp, "t2-skeptic", "spec_approval_gate", "reviewer", "ok"); err != nil {
+		t.Fatalf("Approve failed: %v", err)
+	}
+	st, err = runner.Resume(runner.RunOptions{RepoDir: tmp, RunID: "t2-skeptic", Mode: runner.ModeInteractive})
+	if err != nil || st.CurrentStageID != "slice_graph" {
+		t.Fatalf("expected slice_graph, got %+v err=%v", st, err)
+	}
+	if _, err := runner.CompleteStage(tmp, "t2-skeptic", "slice_graph", "sliced"); err != nil {
+		t.Fatalf("CompleteStage slice_graph failed: %v", err)
+	}
+	st, err = runner.Resume(runner.RunOptions{RepoDir: tmp, RunID: "t2-skeptic", Mode: runner.ModeInteractive})
+	if err != nil || st.CurrentStageID != "build_frontier" {
+		t.Fatalf("expected build_frontier, got %+v err=%v", st, err)
+	}
+	nextFrontier, err := runner.ComputeNextAction(tmp, "t2-skeptic")
+	if err != nil {
+		t.Fatalf("ComputeNextAction build_frontier failed: %v", err)
+	}
+	if len(nextFrontier.ReadyHITLTickets) != 1 || nextFrontier.ReadyHITLTickets[0] != "tkt-hitl" {
+		t.Fatalf("expected build_frontier to surface HITL ticket tkt-hitl, got %+v", nextFrontier)
+	}
+	if _, err := runner.CompleteStage(tmp, "t2-skeptic", "build_frontier", "built"); err != nil {
+		t.Fatalf("CompleteStage build_frontier failed: %v", err)
+	}
+	// With respect_execution_mode: true, unapproved HITL ticket keeps build_frontier paused
+	st, err = runner.Resume(runner.RunOptions{RepoDir: tmp, RunID: "t2-skeptic", Mode: runner.ModeInteractive})
+	if err != nil || st.CurrentStageID != "build_frontier" || st.Status != runner.StatusWaitingHITL {
+		t.Fatalf("expected build_frontier to remain paused on unapproved HITL ticket, got %+v err=%v", st, err)
+	}
+	if _, err := runner.Approve(tmp, "t2-skeptic", "ticket:tkt-hitl", "reviewer", "ok"); err != nil {
+		t.Fatalf("Approve ticket:tkt-hitl failed: %v", err)
+	}
+	st, err = runner.Resume(runner.RunOptions{RepoDir: tmp, RunID: "t2-skeptic", Mode: runner.ModeInteractive})
+	if err != nil || st.CurrentStageID != "review_council" {
+		t.Fatalf("expected review_council after approving ticket:tkt-hitl, got %+v err=%v", st, err)
+	}
+	nextReview, err := runner.ComputeNextAction(tmp, "t2-skeptic")
+	if err != nil {
+		t.Fatalf("ComputeNextAction review_council failed: %v", err)
+	}
+	want := []string{"review-skeptic", "review-principles", "review-north-star"}
+	if len(nextReview.Skills) != len(want) {
+		t.Fatalf("expected review_council skills %v, got %v", want, nextReview.Skills)
+	}
+	for i := range want {
+		if nextReview.Skills[i] != want[i] {
+			t.Fatalf("expected skill[%d]=%q, got %q (all=%v)", i, want[i], nextReview.Skills[i], nextReview.Skills)
+		}
+	}
+}

@@ -16,8 +16,8 @@ Score incoming work across four risk dimensions rather than estimated line count
 | Tier | Door Type | Qualifying Criteria | `stop_before_implementation` | Required Ceremony |
 | :--- | :--- | :--- | :--- | :--- |
 | **`tier-1-direct`** | `two-way` | Low consequence, low uncertainty, high reversibility, single-module blast radius | `false` | Compact handoff, single atomic change, deterministic final gate, single review |
-| **`tier-2-standard`** | `two-way` | Reversible feature or non-trivial bugfix across 1–2 services/schemas | `true` | Full Decision Ledger, spec + `spec_hash`, vertical-slice tickets, 2-persona review |
-| **`tier-3-heavy`** | `one-way` | Any high consequence, low reversibility, or security/tenancy/core architecture change | `true` | Full Decision Ledger, ADR + `spec_hash`, AFK/HITL ticket DAG, full 3-persona council + Explainability Bar |
+| **`tier-2-standard`** | `two-way` | Reversible feature or non-trivial bugfix across 1–2 services/schemas | `true` | 1 HITL gate (`spec_approval_gate`), Decision Ledger, spec + `spec_hash`, HITL-aware vertical-slice tickets, 3-persona parallel review (`review-skeptic`, `review-principles`, `review-north-star`) |
+| **`tier-3-heavy`** | `one-way` | Any high consequence, low reversibility, or security/tenancy/core architecture change | `true` | 3 HITL gates (`handoff_approval`, `architecture_approval`, `expert_merge_gate` + Explainability Bar), mandatory ADR + rollback proof, frontier builder & all-`xhigh` 3-persona council |
 
 ## Escalation Rule
 

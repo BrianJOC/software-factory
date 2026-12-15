@@ -3,7 +3,7 @@ recipe_id: "tier-2-standard"
 tier: 2
 door_type: "reversible"
 stop_before_implementation: true
-description: "Standard reversible feature: structured grilling, mandatory HITL stop, spec + hash, tracer-bullet slices, inner-loop fast builder, runtime verification, and 2-persona fresh-context review."
+description: "Standard reversible feature: structured grilling, 1 HITL spec gate, spec + hash, HITL-aware vertical slices, inner-loop fast builder, runtime verification, and 3-persona fresh-context review (skeptic, principles, north-star)."
 
 sandbox:
   provider: "docker-microvm"
@@ -41,6 +41,7 @@ stages:
   - id: "build_frontier"
     kind: "parallel_ready_frontier"
     max_concurrency: 3
+    respect_execution_mode: true
     per_slice_pipeline:
       - id: "code"
         kind: "agent_skill"
@@ -71,6 +72,8 @@ stages:
     output_schema: "schemas/verdict.schema.json"
     goal_gate: true
     tasks:
+      - skill: "review-skeptic"
+        role: "adversarial_reviewer"
       - skill: "review-principles"
         role: "principles_reviewer_fast"
       - skill: "review-north-star"

@@ -144,8 +144,8 @@ All five binaries compile with `CGO_ENABLED=0` and zero third-party Go modules.
 
 **Recipes (`.trellis/recipes/`):**
 - `tier-1-direct.recipe.yaml` — Low-risk, two-way-door atomic fix
-- `tier-2-standard.recipe.yaml` — Reversible feature with `spec_hash` freeze and 2-persona review
-- `tier-3-heavy.recipe.yaml` — One-way-door architecture/security change with ADR, HITL DAG, and 3-persona council
+- `tier-2-standard.recipe.yaml` — Reversible feature with 1 HITL `spec_hash` freeze gate, HITL-aware slices, and 3-persona review (`review-skeptic`, `review-principles`, `review-north-star`)
+- `tier-3-heavy.recipe.yaml` — One-way-door architecture/security change with 3 human gates, mandatory ADR, frontier/`xhigh` 3-persona council, and Explainability Bar merge gate
 - `infra-change.recipe.yaml` — Two-stage IaC workflow (zero-secret sandbox → `diff-integrity` + `secret-guard` + `plan-guard` → HITL apply approval → post-apply smoke verify)
 - `garden-onboarding.recipe.yaml` — Guided repository audit, scaffolding, and boundary ratcheting
 - `retro-weeding.recipe.yaml` — Periodic 4-stream batch retrospective, human weeding selection, and parallel per-weed rule graduation
