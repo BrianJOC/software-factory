@@ -130,6 +130,9 @@ func run(args []string) int {
 			fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
 			return 2
 		}
+		for _, issue := range d.VerdictScan.Issues {
+			fmt.Fprintf(os.Stderr, "verdict scan: %q: %s\n", issue.File, issue.Reason)
+		}
 		if *out != "" {
 			if err := os.MkdirAll(filepath.Dir(*out), 0o755); err != nil {
 				fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
@@ -143,21 +146,11 @@ func run(args []string) int {
 		}
 		if *jsonOut {
 			writeJSON(d)
-			return 0
+		} else {
+			printDigest(d)
 		}
-		fmt.Printf("trellis-retro digest (window=%s): open_obs=%d watching=%d verdicts=%d run_signals=%d git_signals=%d high_churn=%d retirement_alerts=%d invalidated_assumptions=%d clusters=%d\n",
-			d.Window, len(d.OpenObservations), len(d.WatchObservations), len(d.VerdictSignals),
-			len(d.RunAuditSignals), len(d.GitSignals), len(d.HighChurnFiles), len(d.RetirementAlerts),
-			len(d.InvalidatedAssumptions), len(d.CandidateClusters))
-		for _, c := range d.CandidateClusters {
-			fmt.Printf("  - %s (signals=%d, scope=%s) obs=%v verdicts=%v\n",
-				c.ClusterKey, c.SignalCount, c.ScopeHint, c.ObservationIDs, c.VerdictRefs)
-		}
-		for _, a := range d.RetirementAlerts {
-			fmt.Printf("  ! RETIRE/ESCALATE %s (%s): %s\n", a.PostmortemID, a.TargetLayer, a.Reason)
-		}
-		for _, inv := range d.InvalidatedAssumptions {
-			fmt.Printf("  ! INVALIDATED %s (%s): invalidated_by=%s\n", inv.ID, inv.Path, inv.InvalidatedBy)
+		if !d.VerdictScan.Complete {
+			return 2
 		}
 		return 0
 
@@ -165,6 +158,24 @@ func run(args []string) int {
 		fmt.Fprintf(os.Stderr, "unknown subcommand %q\n", sub)
 		printUsage()
 		return 2
+	}
+}
+
+func printDigest(d retro.RetroDigest) {
+	fmt.Printf("trellis-retro digest (window=%s): open_obs=%d watching=%d verdicts=%d verdict_files_read=%d verdict_files_skipped=%d verdict_scan_complete=%t run_signals=%d git_signals=%d high_churn=%d retirement_alerts=%d invalidated_assumptions=%d clusters=%d\n",
+		d.Window, len(d.OpenObservations), len(d.WatchObservations), len(d.VerdictSignals),
+		d.VerdictScan.FilesRead, d.VerdictScan.FilesSkipped, d.VerdictScan.Complete,
+		len(d.RunAuditSignals), len(d.GitSignals), len(d.HighChurnFiles), len(d.RetirementAlerts),
+		len(d.InvalidatedAssumptions), len(d.CandidateClusters))
+	for _, c := range d.CandidateClusters {
+		fmt.Printf("  - %s (signals=%d, scope=%s) obs=%v verdicts=%v\n",
+			c.ClusterKey, c.SignalCount, c.ScopeHint, c.ObservationIDs, c.VerdictRefs)
+	}
+	for _, a := range d.RetirementAlerts {
+		fmt.Printf("  ! RETIRE/ESCALATE %s (%s): %s\n", a.PostmortemID, a.TargetLayer, a.Reason)
+	}
+	for _, inv := range d.InvalidatedAssumptions {
+		fmt.Printf("  ! INVALIDATED %s (%s): invalidated_by=%s\n", inv.ID, inv.Path, inv.InvalidatedBy)
 	}
 }
 

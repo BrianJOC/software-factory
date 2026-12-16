@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.0.0",
+  "verdict_id": "VRD-synthetic",
+  "ticket_id": "tt-demo",
+  "spec_hash": "sha256:0123456789abcdef",
+  "evaluated_commit_sha": "abcdef0",
+  "evidence_packet_sha256": "sha256:0123456789abcdef",
+  "reviewer": {
+    "skill": "review-example",
+    "kind": "deterministic_verifier",
+    "model": "fixture",
+    "isolation_mode": "isolated_worktree_read_only",
+    "builder_reasoning_stripped": true,
+    "review_axis": ["output"]
+  },
+  "verdict": "PASS",
+  "cycle_index": 1,
+  "max_cycles": 3,
+  "certance_gates": {
+    "G1_provenance": {"status": "PASS", "waivable": false, "detail": "fixture"},
+    "G2_test_integrity": {"status": "PASS", "detail": "fixture"},
+    "G3_behavioral_evidence": {"status": "PASS", "detail": "fixture"},
+    "G4_contract_check": {"status": "PASS", "detail": "fixture"},
+    "G5_blast_radius": {"status": "PASS", "detail": "fixture"}
+  },
+  "decision_coverage": {"DEC-001": "VERIFIED"},
+  "findings": [
+    {
+      "id": "FND-02", "severity": "advisory", "category": "Output",
+      "location": "report/render.go:7", "grounded_by": "example",
+      "claim": "Labels vary", "remediation": "Test labels", "candidate_rule": "Check labels"
+    },
+    {
+      "id": "FND-03", "severity": "advisory", "category": "Style",
+      "location": "report/doc.go:3", "grounded_by": "example",
+      "claim": "Long line", "remediation": "Wrap", "candidate_rule": null
+    },
+    {
+      "id": "FND-01", "severity": "advisory", "category": "Output",
+      "location": "report/text.go:9", "grounded_by": "example",
+      "claim": "Order varies", "remediation": "Sort", "candidate_rule": "Check order"
+    }
+  ],
+  "expires_on_commit_change": true
+}

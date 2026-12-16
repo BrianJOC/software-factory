@@ -100,6 +100,7 @@ type RetroDigest struct {
 	Window                 string                  `json:"window"`
 	OpenObservations       []Observation           `json:"open_observations"`
 	WatchObservations      []Observation           `json:"watching_observations"`
+	VerdictScan            VerdictScan             `json:"verdict_scan"`
 	VerdictSignals         []VerdictSignal         `json:"verdict_signals"`
 	RunAuditSignals        []RunAuditSignal        `json:"run_audit_signals"`
 	GitSignals             []GitCommitSignal       `json:"git_signals"`
@@ -139,7 +140,7 @@ func BuildRetroDigest(targetDir string, opts DigestOptions) (RetroDigest, error)
 		}
 	}
 
-	verdictSigs := collectVerdictSignals(absTarget)
+	verdictSigs, scan := collectVerdictSignals(absTarget)
 	runSigs := collectRunAuditSignals(absTarget)
 	gitSigs, churn := collectGitSignals(absTarget, since, churnMin)
 	retireAlerts := collectRetirementAlerts(absTarget)
@@ -153,6 +154,7 @@ func BuildRetroDigest(targetDir string, opts DigestOptions) (RetroDigest, error)
 		Window:                 since,
 		OpenObservations:       openObs,
 		WatchObservations:      watchObs,
+		VerdictScan:            scan,
 		VerdictSignals:         verdictSigs,
 		RunAuditSignals:        runSigs,
 		GitSignals:             gitSigs,
@@ -161,64 +163,6 @@ func BuildRetroDigest(targetDir string, opts DigestOptions) (RetroDigest, error)
 		InvalidatedAssumptions: invalidatedAssumptions,
 		CandidateClusters:      clusters,
 	}, nil
-}
-
-func collectVerdictSignals(root string) []VerdictSignal {
-	out := []VerdictSignal{}
-	dir := filepath.Join(root, ".trellis", "verdicts")
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return out
-	}
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
-		if err != nil {
-			continue
-		}
-		var v struct {
-			Reviewer string `json:"reviewer"`
-			Verdict  string `json:"verdict"`
-			Findings []struct {
-				ID            string `json:"id"`
-				Category      string `json:"category"`
-				Severity      string `json:"severity"`
-				Path          string `json:"path"`
-				Message       string `json:"message"`
-				CandidateRule string `json:"candidate_rule"`
-			} `json:"findings"`
-		}
-		if err := json.Unmarshal(raw, &v); err != nil || v.Verdict == "" {
-			continue
-		}
-		matchedFinding := false
-		for _, f := range v.Findings {
-			if f.CandidateRule != "" || v.Verdict == "CHALLENGE" || v.Verdict == "BLOCK" {
-				matchedFinding = true
-				out = append(out, VerdictSignal{
-					File:          filepath.ToSlash(filepath.Join(".trellis/verdicts", e.Name())),
-					Reviewer:      v.Reviewer,
-					Verdict:       v.Verdict,
-					FindingID:     f.ID,
-					Category:      f.Category,
-					Severity:      f.Severity,
-					Path:          f.Path,
-					Message:       f.Message,
-					CandidateRule: f.CandidateRule,
-				})
-			}
-		}
-		if !matchedFinding && (v.Verdict == "CHALLENGE" || v.Verdict == "BLOCK") {
-			out = append(out, VerdictSignal{
-				File:     filepath.ToSlash(filepath.Join(".trellis/verdicts", e.Name())),
-				Reviewer: v.Reviewer,
-				Verdict:  v.Verdict,
-			})
-		}
-	}
-	return out
 }
 
 func collectRunAuditSignals(root string) []RunAuditSignal {
