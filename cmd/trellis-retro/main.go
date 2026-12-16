@@ -168,7 +168,7 @@ func printDigest(d retro.RetroDigest) {
 		len(d.RunAuditSignals), len(d.GitSignals), len(d.HighChurnFiles), len(d.RetirementAlerts),
 		len(d.InvalidatedAssumptions), len(d.CandidateClusters))
 	for _, c := range d.CandidateClusters {
-		fmt.Printf("  - %s (signals=%d, scope=%s) obs=%v verdicts=%v\n",
+		fmt.Printf("  - %q (signals=%d, scope=%s) obs=%v verdicts=%q\n",
 			c.ClusterKey, c.SignalCount, c.ScopeHint, c.ObservationIDs, c.VerdictRefs)
 	}
 	for _, a := range d.RetirementAlerts {

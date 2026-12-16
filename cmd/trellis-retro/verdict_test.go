@@ -188,6 +188,20 @@ func TestDigestVerdictCLI(t *testing.T) {
 		}
 	})
 
+	t.Run("control characters in selected verdicts", func(t *testing.T) {
+		root := t.TempDir()
+		const file = verdictDir + "valid\nfile.json"
+		mustWrite(t, filepath.Join(root, file), `{"reviewer":"old","verdict":"BLOCK","findings":[{"id":"X","category":"line\nbreak"}]}`)
+		d := checkScan(t, root, 1, 0, 1)
+		if len(d.CandidateClusters) != 1 || !slices.Equal(d.CandidateClusters[0].VerdictRefs, []string{file + "#X"}) {
+			t.Fatal("JSON must preserve the original filename")
+		}
+		text, _ := runDigest(t, root, 0)
+		if strings.Count(text, "\n") != 2 || !strings.Contains(text, `valid\nfile.json#X`) || !strings.Contains(text, `line\nbreak`) {
+			t.Fatalf("expected one summary line and one escaped cluster line, got %q", text)
+		}
+	})
+
 	t.Run("invalid UTF-8 inside a rule", func(t *testing.T) {
 		root := t.TempDir()
 		const bad = verdictDir + "bad.json"
