@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
 
 // VerdictScan counts files independently of the number of selected findings.
@@ -56,7 +57,7 @@ func readVerdict(root, file string, entry os.DirEntry) ([]VerdictSignal, string)
 	if err != nil {
 		return nil, "read_error"
 	}
-	if !json.Valid(raw) {
+	if !utf8.Valid(raw) || !json.Valid(raw) {
 		return nil, "invalid_json"
 	}
 	found, ok := verdictSignals(file, raw)

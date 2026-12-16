@@ -188,6 +188,18 @@ func TestDigestVerdictCLI(t *testing.T) {
 		}
 	})
 
+	t.Run("invalid UTF-8 inside a rule", func(t *testing.T) {
+		root := t.TempDir()
+		const bad = verdictDir + "bad.json"
+		const valid = `{"reviewer":"old","verdict":"PASS","findings":[{"candidate_rule":"check"}]}`
+		mustWrite(t, filepath.Join(root, bad), strings.Replace(valid, "check", "\xff", 1))
+		mustWrite(t, filepath.Join(root, verdictDir, "good.json"), valid)
+		d := checkScan(t, root, 1, 1, 1, issue{bad, "invalid_json"})
+		if len(d.VerdictSignals) != 1 || d.VerdictSignals[0].CandidateRule != "check" {
+			t.Error("expected only the intact rule")
+		}
+	})
+
 	t.Run("invalid consumed fields", func(t *testing.T) {
 		root := t.TempDir()
 		var problems []issue
