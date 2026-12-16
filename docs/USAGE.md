@@ -111,3 +111,18 @@ trellis-retro capture --source human-pr-review --summary "Handler skipped tenant
 ```
 
 Periodically run **`/run-retro`** (or `trellis-retro digest --target . --since 14d` / `/run-recipe retro-weeding`) to aggregate all 4 streams (observations, verdicts/audits, git churn/reverts, and guardrail retirement scorecards) and graduate approved weeds.
+
+### Before removing a PR worktree
+
+Run `/run-retro` locally from the PR worktree root while the raw reviews are still available. You can also inspect the digest directly.
+
+```bash
+trellis-retro digest --target . --json
+```
+
+Check the exit status and `verdict_scan` before drawing conclusions. The Git window leaves all direct `.trellis/verdicts/*.json` files in scope. The text summary’s `verdicts=` counts selected signals.
+
+- **Incomplete scan** (`complete=false`, exit 2). Use any valid signals and other streams for diagnosis. Check `files_skipped`, then investigate each file or directory in `issues` and stderr. Rerun before triage or cleanup. For other errors, fix the command or output problem and rerun.
+- **Complete scan** (exit 0). If `files_read` is zero and you expected reviews, check the worktree and verdict directory and rerun. A positive count with empty `verdict_signals` means the reader found no qualifying signals in those files.
+
+Classify each selected lesson as `repo` for a local fix or `factory` for shared tooling. Ask a human to **graduate**, **watch** or **dismiss** each one. Before cleanup, have the reviewer hand only approved, distilled actions to an owner or backlog. Keep raw reviews and temporary digests local and ephemeral. Never archive or upload them, promote suggestions automatically or delete the worktree as part of the retro. Cleanup is a separate manual decision.
