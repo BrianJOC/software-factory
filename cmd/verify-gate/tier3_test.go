@@ -59,6 +59,13 @@ func TestTier3Native(t *testing.T) {
 	writeTicket(t, ticket, "tr-test", []string{"DEC-001", "DEC-002"}, " []")
 	write("repo/docs/specs/HND-2026-0001.md", "test")
 	git("init", "-q")
+	// Put the submodule in the base so the ticket itself still changes just one file.
+	source := filepath.Join(root, "source")
+	git("init", "-q", source)
+	write("source/input.txt", "original")
+	git("-C", source, "add", ".")
+	git("-C", source, "commit", "-qm", "input")
+	git("-c", "protocol.file.allow=always", "submodule", "add", "-q", source, "vendor/input")
 	git("add", ".")
 	git("commit", "-qm", "base")
 	base := git("rev-parse", "HEAD")
@@ -115,6 +122,55 @@ func TestTier3Native(t *testing.T) {
 			check(t, base, 0)
 		})
 	}
+	t.Run("submodule-flag", func(t *testing.T) {
+		git("-C", "vendor/input", "update-index", "--assume-unchanged", "input.txt")
+		write("repo/vendor/input/input.txt", "modified")
+		if status := git("status", "--porcelain", "--ignore-submodules=none"); status != "" {
+			t.Fatal("expected a hidden submodule edit", status)
+		}
+		check(t, base, 2)
+		git("-C", "vendor/input", "update-index", "--no-assume-unchanged", "input.txt")
+		write("repo/vendor/input/input.txt", "original")
+		check(t, base, 0)
+	})
+	t.Run("submodule-directory-replaced", func(t *testing.T) {
+		dir := filepath.Join(repo, "vendor", "input")
+		saved := filepath.Join(root, "saved-input")
+		if err := os.Rename(dir, saved); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(repo, dir); err != nil {
+			t.Fatal(err)
+		}
+		check(t, base, 2)
+		if err := os.Remove(dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(saved, dir); err != nil {
+			t.Fatal(err)
+		}
+		check(t, base, 0)
+	})
+	t.Run("symlinked-ticket-parent", func(t *testing.T) {
+		visible := ticket
+		real := filepath.Join(root, "assigned")
+		child := filepath.Join(real, "nested")
+		if err := os.MkdirAll(child, 0755); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(filepath.Dir(visible), "link")
+		if err := os.Symlink(child, link); err != nil {
+			t.Fatal(err)
+		}
+		// The filesystem resolves link/.. to assigned, while Clean would select tickets.
+		ticket = link + "/../tr-test.md"
+		physical := filepath.Join(real, "tr-test.md")
+		writeTicket(t, physical, "tr-test", []string{"DEC-001"}, " []")
+		check(t, base, 1)
+		writeTicket(t, physical, "tr-test", []string{"DEC-001", "DEC-002"}, " []")
+		check(t, base, 0)
+		ticket = visible
+	})
 	t.Run("omitted-assignment", func(t *testing.T) {
 		visible := ticket
 		ticket = filepath.Join(root, "tickets", ".hidden.md")

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/BrianJOC/software-factory/internal/gitdiff"
 	"github.com/BrianJOC/software-factory/internal/schema"
@@ -45,8 +46,18 @@ type council struct {
 	state                 *ReviewState
 }
 
+func checkoutHead(repo, worktree string) (string, error) {
+	if worktree != "" {
+		return gitdiff.CleanHead(worktree, nil)
+	}
+	// Only the coordinator may have untracked Trellis run records.
+	return gitdiff.CleanHead(repo, func(path string) bool {
+		return strings.HasPrefix(path, ".trellis/runs/")
+	})
+}
+
 func reviewHead(repo string) (string, error) {
-	h, err := gitdiff.CleanHead(repo, true)
+	h, err := checkoutHead(repo, "")
 	if err != nil {
 		return "", fmt.Errorf("review requires a clean committed target: %w", err)
 	}

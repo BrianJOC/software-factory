@@ -311,11 +311,7 @@ func (p *pipeline) checkReceiptInputs(r StepResult, m map[string]any) error {
 		if r.Worktree != p.item.Worktree {
 			return fmt.Errorf("changed receipt checkout")
 		}
-		dir := r.Worktree
-		if dir == "" {
-			dir = p.repo
-		}
-		head, err := gitdiff.CleanHead(dir, r.Worktree == "")
+		head, err := checkoutHead(p.repo, r.Worktree)
 		if err != nil {
 			return fmt.Errorf("invalid receipt checkout: %w", err)
 		}

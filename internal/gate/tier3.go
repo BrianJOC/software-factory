@@ -29,7 +29,7 @@ func (v Tier3Inputs) git(args ...string) string {
 	return strings.TrimSpace(string(b))
 }
 func (v Tier3Inputs) clean(head string) bool {
-	actual, err := gitdiff.CleanHead(v.Repo, false)
+	actual, err := gitdiff.CleanHead(v.Repo, nil)
 	return err == nil && actual == head
 }
 func fileDigest(path string) (string, error) {
@@ -158,7 +158,21 @@ func CheckTier3(v Tier3Inputs) []Receipt {
 			return stop("contract-check", fmt.Errorf("%s validation unavailable", name))
 		}
 	}
-	files, err := expandTicketInputs([]string{filepath.Dir(v.Ticket)})
+	// Resolve the parent before cleaning it. A symlink followed by ".." can
+	// otherwise select a different directory from the one read for provenance.
+	parent, name := filepath.Split(v.Ticket)
+	if parent == "" {
+		parent = "."
+	}
+	parent, err = filepath.EvalSymlinks(parent)
+	if err != nil {
+		return stop("contract-check", err)
+	}
+	original, err := os.Stat(v.Ticket)
+	if err != nil {
+		return stop("contract-check", err)
+	}
+	files, err := expandTicketInputs([]string{parent})
 	if err != nil {
 		return stop("contract-check", err)
 	}
@@ -174,8 +188,12 @@ func CheckTier3(v Tier3Inputs) []Receipt {
 			return stop("contract-check", fmt.Errorf("duplicate or stale ticket %s", id))
 		}
 		seen[id] = true
-		if id == details["ticket_id"] && filepath.Clean(path) == filepath.Clean(v.Ticket) {
-			assigned = true
+		if id == details["ticket_id"] && filepath.Base(path) == name {
+			covered, err := os.Stat(path)
+			if err != nil {
+				return stop("contract-check", err)
+			}
+			assigned = os.SameFile(original, covered)
 		}
 	}
 	if !assigned {

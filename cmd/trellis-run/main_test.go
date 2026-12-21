@@ -691,6 +691,7 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 		{"after-runtime-dirty-single", "checkout"},
 		{"before-runtime-assume-unchanged-single", "checkout"},
 		{"after-runtime-skip-worktree-single", "checkout"},
+		{"after-runtime-submodule-single", "checkout"},
 		{"before-runtime-skip-worktree", "checkout"},
 		{"after-runtime-assume-unchanged", "checkout"},
 		{"before-runtime-head", "head"},
@@ -717,6 +718,14 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 				gitTest(t, root, "add", ".")
 			} else {
 				gitTest(t, root, "worktree", "add", "-q", "--detach", dir)
+			}
+			if tc.name == "after-runtime-submodule" {
+				src := t.TempDir()
+				gitTest(t, src, "init", "-q")
+				testFile(t, filepath.Join(src, "tracked.txt"), "original")
+				gitTest(t, src, "add", ".")
+				gitTest(t, src, "commit", "-qm", "submodule input")
+				gitTest(t, dir, "-c", "protocol.file.allow=always", "submodule", "add", "-q", src, "sub")
 			}
 			gitTest(t, dir, "commit", "-qm", "candidate", "--allow-empty")
 			head := gitTest(t, dir, "rev-parse", "HEAD")
@@ -760,7 +769,14 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 			}
 			change := func() {
 				t.Helper()
-				if strings.HasSuffix(tc.name, "-assume-unchanged") || strings.HasSuffix(tc.name, "-skip-worktree") {
+				if tc.name == "after-runtime-submodule" {
+					sub := filepath.Join(dir, "sub")
+					gitTest(t, sub, "update-index", "--skip-worktree", "tracked.txt")
+					testFile(t, filepath.Join(sub, "tracked.txt"), "hidden modification")
+					if got := gitTest(t, dir, "status", "--porcelain", "--ignore-submodules=none", "--", "sub"); got != "" {
+						t.Fatal("expected a hidden submodule edit", got)
+					}
+				} else if strings.HasSuffix(tc.name, "-assume-unchanged") || strings.HasSuffix(tc.name, "-skip-worktree") {
 					gitTest(t, dir, "update-index", "--"+strings.SplitN(tc.name, "-", 3)[2], "tracked.txt")
 					testFile(t, filepath.Join(dir, "tracked.txt"), "hidden modification")
 					if got := gitTest(t, dir, "status", "--porcelain", "--", "tracked.txt"); got != "" {
