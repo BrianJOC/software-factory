@@ -63,8 +63,8 @@ func CleanHead(repo string, allowUntracked func(string) bool) (string, error) {
 	return head, nil
 }
 
-// A submodule with no checkout has no local inputs to verify. Never let Git
-// fall back to the parent repository when inspecting an empty directory.
+// A gitlink alone cannot distinguish a verified checkout from one whose
+// files disappeared when the submodule was deinitialized.
 func checkSubmodule(repo, path, expected string) error {
 	// A replaced directory must not redirect a recursive check back into its
 	// parent or outside the checkout.
@@ -74,20 +74,11 @@ func checkSubmodule(repo, path, expected string) error {
 	}
 	dir := filepath.Join(root, path)
 	resolved, err := filepath.EvalSymlinks(dir)
-	if os.IsNotExist(err) {
-		return nil
-	}
 	if err != nil || resolved != dir {
 		return fmt.Errorf("invalid submodule directory %s", dir)
 	}
-	if _, err := os.Lstat(filepath.Join(dir, ".git")); os.IsNotExist(err) {
-		entries, err := os.ReadDir(dir)
-		if os.IsNotExist(err) || (err == nil && len(entries) == 0) {
-			return nil
-		}
-		return fmt.Errorf("unverified files in submodule %s", dir)
-	} else if err != nil {
-		return fmt.Errorf("cannot inspect submodule %s: %w", dir, err)
+	if _, err := os.Lstat(filepath.Join(dir, ".git")); err != nil {
+		return fmt.Errorf("checkout requires an initialized submodule %s: %w", dir, err)
 	}
 	head, err := CleanHead(dir, nil)
 	if err != nil {

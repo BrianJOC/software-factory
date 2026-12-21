@@ -666,7 +666,15 @@ func TestTier3NativeReceiptStream(t *testing.T) {
 // uses real linked Git worktrees and the coordinator's ticket and handoff.
 type capturedTier3 struct {
 	mockExecutor
-	stream string
+	stream        string
+	duringRuntime func()
+}
+
+func (e *capturedTier3) RunSkill(req runner.DispatchRequest, spec runner.CommandSpec) (int, string, error) {
+	if req.SkillName == "verify-runtime" && e.duringRuntime != nil {
+		e.duringRuntime()
+	}
+	return e.mockExecutor.RunSkill(req, spec)
 }
 
 func (e *capturedTier3) RunGate(dir, command string) (int, string, error) {
@@ -692,6 +700,11 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 		{"before-runtime-assume-unchanged-single", "checkout"},
 		{"after-runtime-skip-worktree-single", "checkout"},
 		{"after-runtime-submodule-single", "checkout"},
+		{"after-runtime-deinit-single", "checkout"},
+		{"before-runtime-deinit-single", "checkout"},
+		{"before-runtime-switch-single", "worktree"},
+		{"exec-dirty-single", "checkout"},
+		{"exec-control-single", ""},
 		{"before-runtime-skip-worktree", "checkout"},
 		{"after-runtime-assume-unchanged", "checkout"},
 		{"before-runtime-head", "head"},
@@ -719,7 +732,7 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 			} else {
 				gitTest(t, root, "worktree", "add", "-q", "--detach", dir)
 			}
-			if tc.name == "after-runtime-submodule" {
+			if tc.name == "after-runtime-submodule" || strings.HasSuffix(tc.name, "-deinit") {
 				src := t.TempDir()
 				gitTest(t, src, "init", "-q")
 				testFile(t, filepath.Join(src, "tracked.txt"), "original")
@@ -755,6 +768,29 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 			}
 			testFile(t, filepath.Join(root, "study.yaml"), probeHeader+steps)
 			opts := runner.RunOptions{RepoDir: root, RunID: "study", RecipePath: "study.yaml", Mode: "interactive", Executor: e}
+			if strings.HasPrefix(tc.name, "exec-") {
+				opts.Mode = runner.ModeExec
+				calls := 0
+				e.duringRuntime = func() {
+					calls++
+					if tc.reason != "" {
+						testFile(t, filepath.Join(dir, "during-runtime.txt"), "unexpected")
+					}
+				}
+				st, err := runner.Start(opts)
+				if err != nil || calls != 1 || e.gateCalls != 1 {
+					t.Fatalf("exec runtime calls=%d gates=%d err=%v message=%s", calls, e.gateCalls, err, st.LastMessage)
+				}
+				item := st.Frontiers["batch"].Items["tr-0001"]
+				if tc.reason == "" {
+					if st.TicketStates["tr-0001"] != "closed" || item.Status != "verified" {
+						t.Fatal("clean execution did not close", st.LastMessage)
+					}
+				} else if st.TicketStates["tr-0001"] == "closed" || item.Status != "inconclusive" || !strings.Contains(st.LastMessage, tc.reason) {
+					t.Fatalf("stale execution advanced: %s %s", item.Status, st.LastMessage)
+				}
+				return
+			}
 			st, err := runner.Start(opts)
 			if err != nil {
 				t.Fatal(err)
@@ -769,7 +805,12 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 			}
 			change := func() {
 				t.Helper()
-				if tc.name == "after-runtime-submodule" {
+				if strings.HasSuffix(tc.name, "-deinit") {
+					gitTest(t, dir, "submodule", "deinit", "--", "sub")
+					if got := gitTest(t, dir, "status", "--porcelain", "--ignore-submodules=none", "--", "sub"); got != "" {
+						t.Fatal("expected deinitialized submodule to look clean", got)
+					}
+				} else if tc.name == "after-runtime-submodule" {
 					sub := filepath.Join(dir, "sub")
 					gitTest(t, sub, "update-index", "--skip-worktree", "tracked.txt")
 					testFile(t, filepath.Join(sub, "tracked.txt"), "hidden modification")
@@ -815,6 +856,10 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 			work := oneWork(t, root, st.RunID)
 			if work.StepID != "runtime" || work.TicketID != build.TicketID {
 				t.Fatal("missing runtime assignment", work)
+			}
+			if tc.name == "before-runtime-switch" {
+				reported = filepath.Join(t.TempDir(), "later")
+				gitTest(t, root, "worktree", "add", "-q", "--detach", reported, head)
 			}
 			report = writeResult(t, root, st, work, reported)
 			if strings.HasPrefix(tc.name, "before-runtime-") {

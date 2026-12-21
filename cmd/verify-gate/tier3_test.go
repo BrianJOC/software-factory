@@ -133,6 +133,12 @@ func TestTier3Native(t *testing.T) {
 		write("repo/vendor/input/input.txt", "original")
 		check(t, base, 0)
 	})
+	t.Run("submodule-deinit", func(t *testing.T) {
+		git("submodule", "deinit", "--", "vendor/input")
+		check(t, base, 2)
+		git("-c", "protocol.file.allow=always", "submodule", "update", "--init", "--", "vendor/input")
+		check(t, base, 0)
+	})
 	t.Run("submodule-directory-replaced", func(t *testing.T) {
 		dir := filepath.Join(repo, "vendor", "input")
 		saved := filepath.Join(root, "saved-input")
