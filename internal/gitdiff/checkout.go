@@ -2,16 +2,24 @@ package gitdiff
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 )
 
-// CleanHead returns a committed revision only for a clean checkout. A nil
+// Checkout identifies the verified revision and the physical worktree that
+// supplied it. The digest keeps machine-specific paths out of the receipt.
+type Checkout struct {
+	Head     string
+	Identity string
+}
+
+// CleanCheckout returns a committed revision only for a clean checkout. A nil
 // allowUntracked requires every non-ignored file to be tracked. Paths passed
 // to the callback are slash-separated and relative to the repository root.
-func CleanHead(repo string, allowUntracked func(string) bool) (string, error) {
+func CleanCheckout(repo string, allowUntracked func(string) bool) (Checkout, error) {
 	git := func(args ...string) ([]byte, error) {
 		cmd := exec.Command("git", append([]string{"--no-optional-locks", "-c", "core.fsmonitor=false"}, args...)...)
 		cmd.Dir = repo
@@ -19,58 +27,59 @@ func CleanHead(repo string, allowUntracked func(string) bool) (string, error) {
 	}
 	// Git searches parent directories if a checkout loses its .git marker.
 	// An empty prefix means this directory is the physical worktree root.
-	rootHead := func() (string, error) {
-		out, err := git("rev-parse", "--show-prefix", "--verify", "HEAD^{commit}")
-		prefix, revision, ok := bytes.Cut(out, []byte{'\n'})
-		if err != nil || !ok || len(prefix) != 0 || len(bytes.TrimSpace(revision)) == 0 {
-			return "", fmt.Errorf("expected a committed checkout at the assigned root")
+	revision := func() (Checkout, error) {
+		out, err := git("rev-parse", "--show-prefix", "--show-toplevel", "--absolute-git-dir", "--verify", "HEAD^{commit}")
+		parts := bytes.Split(bytes.TrimSuffix(out, []byte{'\n'}), []byte{'\n'})
+		if err != nil || len(parts) != 4 || len(parts[0]) != 0 || len(parts[1]) == 0 || len(parts[2]) == 0 || len(parts[3]) == 0 {
+			return Checkout{}, fmt.Errorf("expected a committed checkout at the assigned root")
 		}
-		return string(bytes.TrimSpace(revision)), nil
+		id := sha256.Sum256(bytes.Join(parts[1:3], []byte{0}))
+		return Checkout{Head: string(parts[3]), Identity: fmt.Sprintf("sha256:%x", id)}, nil
 	}
-	head, err := rootHead()
+	checked, err := revision()
 	if err != nil {
-		return "", err
+		return Checkout{}, err
 	}
 	// Check each index separately. Recursive ls-files would omit the flags
 	// on the gitlinks themselves when it expands a submodule.
-	files, err := git("ls-files", "--stage", "-v", "-z", "--full-name", "--", ":/")
+	files, err := git("ls-files", "--stage", "-v", "-z", "--full-name")
 	if err != nil {
-		return "", fmt.Errorf("cannot inspect checkout index: %w", err)
+		return Checkout{}, fmt.Errorf("cannot inspect checkout index: %w", err)
 	}
 	for len(files) > 0 {
 		entry, rest, ok := bytes.Cut(files, []byte{0})
 		// H means a normal cached entry. S means skip-worktree, and
 		// assume-unchanged lowers the tag.
 		if !ok || !bytes.HasPrefix(entry, []byte("H ")) {
-			return "", fmt.Errorf("checkout needs a full index without hidden entries")
+			return Checkout{}, fmt.Errorf("checkout needs a full index without hidden entries")
 		}
 		if link, found := bytes.CutPrefix(entry, []byte("H 160000 ")); found {
 			hash, path, valid := bytes.Cut(link, []byte(" 0\t"))
 			if !valid || !filepath.IsLocal(string(path)) {
-				return "", fmt.Errorf("invalid checkout gitlink")
+				return Checkout{}, fmt.Errorf("invalid checkout gitlink")
 			}
 			if err := checkSubmodule(repo, string(path), string(hash)); err != nil {
-				return "", err
+				return Checkout{}, err
 			}
 		}
 		files = rest
 	}
 	status, err := git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none")
 	if err != nil {
-		return "", fmt.Errorf("cannot inspect checkout status: %w", err)
+		return Checkout{}, fmt.Errorf("cannot inspect checkout status: %w", err)
 	}
 	for len(status) > 0 {
 		entry, rest, ok := bytes.Cut(status, []byte{0})
 		path, untracked := bytes.CutPrefix(entry, []byte("?? "))
 		if !ok || !untracked || allowUntracked == nil || !allowUntracked(string(path)) {
-			return "", fmt.Errorf("checkout must remain clean")
+			return Checkout{}, fmt.Errorf("checkout must remain clean")
 		}
 		status = rest
 	}
-	if current, err := rootHead(); err != nil || current != head {
-		return "", fmt.Errorf("checkout head changed during verification")
+	if current, err := revision(); err != nil || current != checked {
+		return Checkout{}, fmt.Errorf("checkout head changed during verification")
 	}
-	return head, nil
+	return checked, nil
 }
 
 // A gitlink alone cannot distinguish a verified checkout from one whose
@@ -90,11 +99,11 @@ func checkSubmodule(repo, path, expected string) error {
 	if _, err := os.Lstat(filepath.Join(dir, ".git")); err != nil {
 		return fmt.Errorf("checkout requires an initialized submodule %s: %w", dir, err)
 	}
-	head, err := CleanHead(dir, nil)
+	checked, err := CleanCheckout(dir, nil)
 	if err != nil {
 		return fmt.Errorf("submodule %s: %w", dir, err)
 	}
-	if head != expected {
+	if checked.Head != expected {
 		return fmt.Errorf("submodule %s differs from its recorded commit", dir)
 	}
 	return nil

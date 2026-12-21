@@ -28,10 +28,6 @@ func (v Tier3Inputs) git(args ...string) string {
 	}
 	return strings.TrimSpace(string(b))
 }
-func (v Tier3Inputs) clean(head string) bool {
-	actual, err := gitdiff.CleanHead(v.Repo, nil)
-	return err == nil && actual == head
-}
 func fileDigest(path string) (string, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -43,7 +39,8 @@ func (v Tier3Inputs) provenance(base, head string) (map[string]string, error) {
 	if base == "" || head == "" || base == head || v.git("merge-base", base, head) != base {
 		return nil, fmt.Errorf("need a distinct ancestor base and committed HEAD")
 	}
-	if !v.clean(head) || v.ExpectedHead != "" && v.ExpectedHead != head {
+	checkout, err := gitdiff.CleanCheckout(v.Repo, nil)
+	if err != nil || checkout.Head != head || v.ExpectedHead != "" && v.ExpectedHead != head {
 		return nil, fmt.Errorf("expected a clean checkout at the assigned commit")
 	}
 	h, err := loadHandoffMap(v.Handoff, v.Schemas)
@@ -82,7 +79,7 @@ func (v Tier3Inputs) provenance(base, head string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]string{"handoff_id": parent, "ticket_id": tid, "ticket_sha256": td, "handoff_sha256": hd, "spec_hash": hash, "tree": v.git("rev-parse", head+"^{tree}")}, nil
+	return map[string]string{"checkout_sha256": checkout.Identity, "handoff_id": parent, "ticket_id": tid, "ticket_sha256": td, "handoff_sha256": hd, "spec_hash": hash, "tree": v.git("rev-parse", head+"^{tree}")}, nil
 }
 
 // Look at both ends so deleting a factory marker cannot downgrade a factory
@@ -213,7 +210,8 @@ func CheckTier3(v Tier3Inputs) []Receipt {
 	g5 := CheckBlastRadiusFromInputs(v.Repo, v.Ticket, v.Handoff, v.Schemas, base, head, nil)
 	td, e1 := fileDigest(v.Ticket)
 	hd, e2 := fileDigest(v.Handoff)
-	if e1 != nil || e2 != nil || td != details["ticket_sha256"] || hd != details["handoff_sha256"] || !v.clean(head) {
+	checkout, checkoutErr := gitdiff.CleanCheckout(v.Repo, nil)
+	if e1 != nil || e2 != nil || td != details["ticket_sha256"] || hd != details["handoff_sha256"] || checkoutErr != nil || checkout.Head != head || checkout.Identity != details["checkout_sha256"] {
 		return stop("provenance", fmt.Errorf("inputs changed during verification"))
 	}
 	return []Receipt{g1, g2, g4, g5}

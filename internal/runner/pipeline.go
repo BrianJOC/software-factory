@@ -311,11 +311,14 @@ func (p *pipeline) checkReceiptInputs(r StepResult, m map[string]any) error {
 		if r.Worktree != p.item.Worktree {
 			return fmt.Errorf("changed receipt checkout")
 		}
-		head, err := checkoutHead(p.repo, r.Worktree)
+		checkout, err := checkedCheckout(p.repo, r.Worktree)
 		if err != nil {
 			return fmt.Errorf("invalid receipt checkout: %w", err)
 		}
-		if head != str(m, "commit_sha") {
+		if checkout.Identity != str(details, "checkout_sha256") {
+			return fmt.Errorf("receipt differs from the physical checkout")
+		}
+		if checkout.Head != str(m, "commit_sha") {
 			return fmt.Errorf("receipt differs from assigned head of checkout")
 		}
 	}

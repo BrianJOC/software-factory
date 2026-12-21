@@ -46,25 +46,25 @@ type council struct {
 	state                 *ReviewState
 }
 
-func checkoutHead(repo, worktree string) (string, error) {
+func checkedCheckout(repo, worktree string) (gitdiff.Checkout, error) {
 	if worktree != "" {
-		return gitdiff.CleanHead(worktree, nil)
+		return gitdiff.CleanCheckout(worktree, nil)
 	}
 	// Only the coordinator may have untracked Trellis run records.
-	return gitdiff.CleanHead(repo, func(path string) bool {
+	return gitdiff.CleanCheckout(repo, func(path string) bool {
 		return strings.HasPrefix(path, ".trellis/runs/")
 	})
 }
 
 func reviewHead(repo string) (string, error) {
-	h, err := checkoutHead(repo, "")
+	checkout, err := checkedCheckout(repo, "")
 	if err != nil {
 		return "", fmt.Errorf("review requires a clean committed target: %w", err)
 	}
-	if !commitID.MatchString(h) {
+	if !commitID.MatchString(checkout.Head) {
 		return "", fmt.Errorf("review requires a committed target")
 	}
-	return h, nil
+	return checkout.Head, nil
 }
 
 func reviewRoles(stage map[string]any) ([]string, map[string]string, error) {

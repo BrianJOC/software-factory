@@ -567,6 +567,10 @@ dependencies: []
 }
 
 func nativeFixture(root, id, fault string) string {
+	return nativeCheckoutFixture(root, root, id, fault)
+}
+
+func nativeCheckoutFixture(root, checkout, id, fault string) string {
 	hash := func(b []byte) string { return fmt.Sprintf("sha256:%x", sha256.Sum256(b)) }
 	ticket, _ := os.ReadFile(filepath.Join(root, ".trellis/tickets", id+".md"))
 	handoff, _ := os.ReadFile(filepath.Join(root, ".trellis/handoffs/HND-2026-0001.yaml"))
@@ -601,8 +605,11 @@ func nativeFixture(root, id, fault string) string {
 			Digest  string            `json:"receipt_sha256"`
 		}{"1.0.0", "fixture-" + check, check, head, base, "VERIFIED", 0, map[string]string{}, ""}
 		if check == "provenance" {
-			r.Details = map[string]string{"ticket_id": id, "spec_hash": hash([]byte("test")), "ticket_sha256": hash(ticket), "handoff_sha256": hash(handoff), "handoff_id": "HND-2026-0001"}
-			if fault == "ticket_sha256" || fault == "handoff_sha256" {
+			top, _ := exec.Command("git", "-C", checkout, "rev-parse", "--show-toplevel").Output()
+			gitdir, _ := exec.Command("git", "-C", checkout, "rev-parse", "--absolute-git-dir").Output()
+			identity := hash([]byte(strings.TrimSuffix(string(top), "\n") + "\x00" + strings.TrimSuffix(string(gitdir), "\n")))
+			r.Details = map[string]string{"checkout_sha256": identity, "ticket_id": id, "spec_hash": hash([]byte("test")), "ticket_sha256": hash(ticket), "handoff_sha256": hash(handoff), "handoff_id": "HND-2026-0001"}
+			if fault == "ticket_sha256" || fault == "handoff_sha256" || fault == "checkout_sha256" {
 				r.Details[fault] = hash(nil)
 			}
 		}
@@ -639,7 +646,7 @@ func TestTier3NativeReceiptStream(t *testing.T) {
 		"": "", "digest": "receipt digest", "payload": "receipt digest", "mixed": "inconsistent gate revisions", "head": "assigned head", "base": "assigned base", "substitute": "native receipt", "scope-ticket": "scope ticket",
 		"provenance": "missing gate results [G1_provenance]", "contract-check": "missing gate results [G4_contract_check]",
 		"diff-integrity": "missing gate results [G2_test_integrity]", "blast-radius": "missing gate results [G5_blast_radius]",
-		"ticket_sha256": "provenance differs", "handoff_sha256": "handoff differs",
+		"ticket_sha256": "provenance differs", "handoff_sha256": "handoff differs", "checkout_sha256": "physical checkout",
 	} {
 		t.Run("case-"+fault, func(t *testing.T) {
 			t.Setenv("TRELLIS_SLICE_BASE", strings.Repeat("1", 40))
@@ -698,6 +705,9 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 		{"after-runtime-head-single", "head"},
 		{"after-runtime-dirty-single", "checkout"},
 		{"before-runtime-assume-unchanged-single", "checkout"},
+		{"before-runtime-literal-single", "checkout"},
+		{"before-runtime-alias", "checkout"},
+		{"after-runtime-alias", "checkout"},
 		{"after-runtime-skip-worktree-single", "checkout"},
 		{"after-runtime-submodule-single", "checkout"},
 		{"after-runtime-deinit-single", "checkout"},
@@ -762,7 +772,13 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 			if tc.name == "symbolic-base" {
 				t.Setenv("TRELLIS_SLICE_BASE", "origin/main")
 			}
-			e := &capturedTier3{stream: nativeFixture(root, "tr-0001", "")}
+			if strings.HasSuffix(tc.name, "-alias") {
+				reported = filepath.Join(t.TempDir(), "linked")
+				if err := os.Symlink(dir, reported); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e := &capturedTier3{stream: nativeCheckoutFixture(root, dir, "tr-0001", "")}
 			if tc.name == "control" || tc.name == "symbolic-base" {
 				// The default branch name must resolve to a commit ID in the receipt.
 				t.Setenv("TRELLIS_SLICE_BASE", "")
@@ -820,7 +836,26 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 			}
 			change := func() {
 				t.Helper()
-				if strings.HasSuffix(tc.name, "-parent") {
+				if strings.HasSuffix(tc.name, "-alias") {
+					other := filepath.Join(t.TempDir(), "other")
+					gitTest(t, root, "worktree", "add", "-q", "--detach", other, head)
+					if err := os.Remove(reported); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Symlink(other, reported); err != nil {
+						t.Fatal(err)
+					}
+					if gitTest(t, reported, "rev-parse", "HEAD") != head || gitTest(t, reported, "status", "--porcelain") != "" {
+						t.Fatal("expected another clean worktree at the same commit")
+					}
+				} else if strings.HasSuffix(tc.name, "-literal") {
+					t.Setenv("GIT_LITERAL_PATHSPECS", "1")
+					gitTest(t, dir, "update-index", "--assume-unchanged", "tracked.txt")
+					testFile(t, filepath.Join(dir, "tracked.txt"), "hidden")
+					if gitTest(t, dir, "status", "--porcelain", "--", "tracked.txt") != "" {
+						t.Fatal("expected a hidden edit in literal pathspec mode")
+					}
+				} else if strings.HasSuffix(tc.name, "-parent") {
 					if err := os.Rename(filepath.Join(dir, ".git"), filepath.Join(t.TempDir(), "saved-marker")); err != nil {
 						t.Fatal(err)
 					}

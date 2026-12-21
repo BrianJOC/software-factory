@@ -122,6 +122,19 @@ func TestTier3Native(t *testing.T) {
 			check(t, base, 0)
 		})
 	}
+	t.Run("literal-pathspec", func(t *testing.T) {
+		t.Setenv("GIT_LITERAL_PATHSPECS", "1")
+		const path = "internal/exports/change.go"
+		git("update-index", "--assume-unchanged", path)
+		write("repo/"+path, "package changed\n")
+		if status := git("status", "--porcelain"); status != "" {
+			t.Fatal("expected a hidden edit", status)
+		}
+		check(t, base, 2)
+		git("update-index", "--no-assume-unchanged", path)
+		write("repo/"+path, "package exports\n")
+		check(t, base, 0)
+	})
 	t.Run("submodule-flag", func(t *testing.T) {
 		git("-C", "vendor/input", "update-index", "--assume-unchanged", "input.txt")
 		write("repo/vendor/input/input.txt", "modified")
