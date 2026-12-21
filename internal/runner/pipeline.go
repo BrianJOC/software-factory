@@ -317,7 +317,7 @@ func (p *pipeline) checkReceiptInputs(r StepResult, m map[string]any) error {
 		}
 		head, err := gitdiff.CleanHead(dir, r.Worktree == "")
 		if err != nil {
-			return fmt.Errorf("receipt checkout must remain clean: %w", err)
+			return fmt.Errorf("invalid receipt checkout: %w", err)
 		}
 		if head != str(m, "commit_sha") {
 			return fmt.Errorf("receipt differs from assigned head of checkout")
