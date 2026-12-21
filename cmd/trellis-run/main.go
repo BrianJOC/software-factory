@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strconv"
 
 	softwarefactory "github.com/BrianJOC/software-factory"
 	"github.com/BrianJOC/software-factory/internal/runner"
@@ -77,6 +78,9 @@ func run(args []string) int {
 		repo := fs.String("repo", ".", "repository root path")
 		runID := fs.String("run", "", "run identifier")
 		stage := fs.String("stage", "", "stage ID (defaults to current paused stage)")
+		ticket := fs.String("ticket", "", "admitted ticket ID")
+		step := fs.String("step", "", "requested skill step")
+		attempt := fs.Int("attempt", 0, "ticket attempt")
 		note := fs.String("note", "", "optional completion summary")
 		if err := fs.Parse(rest); err != nil {
 			return 2
@@ -85,7 +89,7 @@ func run(args []string) int {
 			fmt.Fprintln(os.Stderr, "complete-stage requires --run <id>")
 			return 2
 		}
-		st, err := runner.CompleteStage(*repo, *runID, *stage, *note)
+		st, err := runner.ReportStage(*repo, *runID, *stage, *note, runner.StepReport{TicketID: *ticket, StepID: *step, Attempt: *attempt})
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
 			return 1
@@ -117,20 +121,32 @@ func run(args []string) int {
 
 	case "resume":
 		fs := flag.NewFlagSet("resume", flag.ContinueOnError)
+		var number int
+		fs.Func("pr", "read GitHub pull request reviews and checks for this number", func(raw string) error {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n <= 0 || number != 0 {
+				return fmt.Errorf("expected one positive PR number")
+			}
+			number = n
+			return nil
+		})
+		gates := fs.Bool("execute-gates", false, "dispatch an interactive gate-only ticket")
 		repo := fs.String("repo", ".", "repository root path")
 		runID := fs.String("run", "", "run identifier")
 		sopsEnv := fs.String("sops-env", "", "optional encrypted secrets file for safe_output")
 		if err := fs.Parse(rest); err != nil {
 			return 2
 		}
-		if *runID == "" {
-			fmt.Fprintln(os.Stderr, "resume requires --run <id>")
+		if *runID == "" || fs.NArg() != 0 {
+			fmt.Fprintln(os.Stderr, "resume requires --run <id> and an optional positive --pr <number>")
 			return 2
 		}
 		st, err := runner.Resume(runner.RunOptions{
-			RepoDir:     *repo,
-			RunID:       *runID,
-			SopsEnvFile: *sopsEnv,
+			PRNumber:     number,
+			ExecuteGates: *gates,
+			RepoDir:      *repo,
+			RunID:        *runID,
+			SopsEnvFile:  *sopsEnv,
 		})
 		writeJSON(st)
 		if err != nil {

@@ -11,7 +11,7 @@ Runtime-agnostic, composable software factory conforming to `agentskills.io`.
 - `internal/` — Layered Go stdlib packages (`yamlparse`, `schema`, `gitdiff` leaves; `factory`, `gate`, `garden`, `runner`, `retro` domains; `arch_test.go`).
 - `schemas/` — Draft 2020-12 JSON Schemas (`handoff`, `ticket`, `verdict`, `postmortem`, `observation`, `model-routing`, `recipe`, `readiness-report`, `factory-lock`, `phase-state`, `garden-config`, `assumption-node`).
 - `skills/` — 14 canonical passive `agentskills.io` skills (`SKILL.md` <200 lines; `references/`, `assets/`, `agents/openai.yaml`).
-- `.trellis/` — Declarative recipes (`recipes/`), `model-routing.yaml`, and local state dirs (`handoffs/`, `tickets/`, `verdicts/`, `postmortems/`, `observations/`).
+- `.trellis/` — Tracked durable state (`recipes/`, `model-routing.yaml`, `postmortems/`) and gitignored ephemeral local dirs (`handoffs/`, `tickets/`, `verdicts/`, `observations/`, `runs/`, `tmp/`).
 - `docs/` — Multi-runtime `USAGE.md`, IaC CI `templates/`, load-bearing `assumptions/` (`assumption-node`), and `specs/`.
 
 ## Commands (Hermit)

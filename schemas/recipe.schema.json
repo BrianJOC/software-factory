@@ -66,6 +66,7 @@
               "human_approval",
               "parallel_ready_frontier",
               "parallel_review",
+              "pull_request_review",
               "safe_output"
             ]
           }

@@ -89,6 +89,8 @@ stages:
         max: 1
         draft: false
         labels: ["trellis:tier-2"]
-    attach_artifacts:
-      - ".trellis/handoffs/handoff.yaml"
-      - ".trellis/verdicts/"
+    pr_evidence_summary:
+      commit_to_git: false
+      sources:
+        - ".trellis/handoffs/handoff.yaml"
+        - ".trellis/verdicts/"

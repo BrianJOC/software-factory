@@ -1,0 +1,5 @@
+{
+  "Replace": {
+    "cmd/trellis-run/hnd0006_replay_test.go": "docs/specs/testdata/HND-2026-0006/replay_test.go"
+  }
+}

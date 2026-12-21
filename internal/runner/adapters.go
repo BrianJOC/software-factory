@@ -187,3 +187,24 @@ func exitCodeFromErr(err error) int {
 	}
 	return 2
 }
+
+// Some read-only adapters return the verdict on stdout inside a JSON envelope.
+func verdictOutput(out string) ([]byte, error) {
+	if err := uniqueJSON([]byte(out)); err != nil {
+		return nil, fmt.Errorf("invalid JSON verdict: %w", err)
+	}
+	var body map[string]any
+	if err := json.Unmarshal([]byte(out), &body); err != nil {
+		return nil, fmt.Errorf("missing JSON verdict: %w", err)
+	}
+	if result, ok := body["result"].(string); ok {
+		return []byte(result), nil
+	}
+	if obj, ok := body["structured_output"].(map[string]any); ok {
+		return json.Marshal(obj)
+	}
+	if _, ok := body["verdict_id"]; !ok {
+		return nil, fmt.Errorf("adapter did not return a verdict")
+	}
+	return []byte(out), nil
+}

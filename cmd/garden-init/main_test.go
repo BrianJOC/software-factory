@@ -508,8 +508,16 @@ func TestGardenConfigProtectedPathsAndSchema(t *testing.T) {
 		mustWrite(t, filepath.Join(tmp, "constraints.md"), "# constraints\n")
 		mustWrite(t, filepath.Join(tmp, "internal/arch_test.go"), "package internal_test\n")
 		mustWrite(t, filepath.Join(tmp, ".github/workflows/ci.yml"), "name: CI\n")
-		mustWrite(t, filepath.Join(tmp, ".gitignore"), ".env\n")
-		for _, d := range []string{".trellis/handoffs", ".trellis/tickets", ".trellis/verdicts", ".trellis/postmortems"} {
+		mustWrite(t, filepath.Join(tmp, ".gitignore"), strings.Join([]string{
+			".env",
+			".trellis/handoffs/",
+			".trellis/tickets/",
+			".trellis/verdicts/",
+			".trellis/observations/",
+			".trellis/runs/",
+			".trellis/tmp/",
+		}, "\n")+"\n")
+		for _, d := range []string{".trellis/postmortems"} {
 			if err := os.MkdirAll(filepath.Join(tmp, d), 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -708,7 +716,16 @@ func TestPolyglotBoundaryAndToolchainDiscovery(t *testing.T) {
 		mustWrite(t, filepath.Join(tmp, "AGENTS.md"), "# AGENTS.md\n\n- test: go test ./...\n")
 		mustWrite(t, filepath.Join(tmp, "constraints.md"), "# constraints\n")
 		mustWrite(t, filepath.Join(tmp, ".github/workflows/ci.yml"), "name: CI\n")
-		mustWrite(t, filepath.Join(tmp, ".gitignore"), ".env\n.claude/settings.local.json\n")
+		mustWrite(t, filepath.Join(tmp, ".gitignore"), strings.Join([]string{
+			".env",
+			".claude/settings.local.json",
+			".trellis/handoffs/",
+			".trellis/tickets/",
+			".trellis/verdicts/",
+			".trellis/observations/",
+			".trellis/runs/",
+			".trellis/tmp/",
+		}, "\n")+"\n")
 		mustWrite(t, filepath.Join(tmp, "feature-map.md"), "# feature-map\n")
 		mustWrite(t, filepath.Join(tmp, ".github/CODEOWNERS"), "/.github/workflows/ @org/sec\n/.trellis/garden.yaml @org/platform\n")
 		for _, d := range []string{".trellis/handoffs", ".trellis/tickets", ".trellis/verdicts", ".trellis/postmortems"} {
@@ -856,4 +873,473 @@ func TestPolyglotBoundaryAndToolchainDiscovery(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestInitGardenEphemeralGitignoreAndGitkeepHygiene(t *testing.T) {
+	t.Run("fresh_repo_scaffolds_durable_gitkeep_only_and_ephemeral_gitignore", func(t *testing.T) {
+		tmp := t.TempDir()
+		res, err := garden.InitGarden(tmp, garden.InitOptions{})
+		if err != nil {
+			t.Fatalf("InitGarden failed: %v", err)
+		}
+
+		// Durable .trellis/postmortems/.gitkeep must exist and be reported in Created.
+		postmortemsKeep := filepath.Join(tmp, ".trellis/postmortems/.gitkeep")
+		if info, err := os.Stat(postmortemsKeep); err != nil || info.IsDir() {
+			t.Fatalf("expected .trellis/postmortems/.gitkeep file, err=%v", err)
+		}
+		assertContains(t, res.Created, ".trellis/postmortems/.gitkeep")
+
+		// Ephemeral directories must exist on disk without .gitkeep and be reported with trailing slash.
+		ephemeralDirs := []string{
+			".trellis/handoffs",
+			".trellis/tickets",
+			".trellis/verdicts",
+			".trellis/observations",
+		}
+		for _, d := range ephemeralDirs {
+			info, err := os.Stat(filepath.Join(tmp, filepath.FromSlash(d)))
+			if err != nil || !info.IsDir() {
+				t.Fatalf("expected ephemeral directory %s to exist on disk, err=%v", d, err)
+			}
+			if _, err := os.Stat(filepath.Join(tmp, filepath.FromSlash(d), ".gitkeep")); !os.IsNotExist(err) {
+				t.Fatalf("must not create .gitkeep inside ephemeral dir %s, stat err=%v", d, err)
+			}
+			assertContains(t, res.Created, d+"/")
+		}
+
+		// .gitignore must contain all 7 default .trellis/ entries.
+		rawGI, err := os.ReadFile(filepath.Join(tmp, ".gitignore"))
+		if err != nil {
+			t.Fatalf("read .gitignore: %v", err)
+		}
+		giLines := map[string]int{}
+		for _, line := range strings.Split(string(rawGI), "\n") {
+			giLines[strings.TrimSpace(line)]++
+		}
+		wantEntries := []string{
+			".trellis/handoffs/",
+			".trellis/tickets/",
+			".trellis/verdicts/",
+			".trellis/observations/",
+			".trellis/tmp/",
+			".trellis/runs/",
+			".trellis/readiness-report.json",
+		}
+		for _, entry := range wantEntries {
+			if giLines[entry] != 1 {
+				t.Fatalf("expected .gitignore entry %q exactly once, got %d in:\n%s", entry, giLines[entry], string(rawGI))
+			}
+		}
+
+		// Second InitGarden invocation must be idempotent: zero new Created, all Preserved.
+		res2, err := garden.InitGarden(tmp, garden.InitOptions{})
+		if err != nil {
+			t.Fatalf("second InitGarden failed: %v", err)
+		}
+		if len(res2.Created) != 0 {
+			t.Fatalf("expected idempotent re-init with 0 Created, got %v", res2.Created)
+		}
+		assertContains(t, res2.Preserved, ".trellis/postmortems/.gitkeep")
+		assertContains(t, res2.Preserved, ".gitignore")
+		for _, d := range ephemeralDirs {
+			assertContains(t, res2.Preserved, d+"/")
+		}
+	})
+
+	t.Run("brownfield_preserves_existing_ephemeral_gitkeep_and_deduplicates_gitignore", func(t *testing.T) {
+		tmp := t.TempDir()
+		mustWrite(t, filepath.Join(tmp, ".trellis/handoffs/.gitkeep"), "")
+		mustWrite(t, filepath.Join(tmp, ".gitignore"), ".env\n.trellis/handoffs/\n")
+
+		res, err := garden.InitGarden(tmp, garden.InitOptions{})
+		if err != nil {
+			t.Fatalf("InitGarden on brownfield failed: %v", err)
+		}
+
+		// Existing .trellis/handoffs/.gitkeep must never be deleted.
+		if _, err := os.Stat(filepath.Join(tmp, ".trellis/handoffs/.gitkeep")); err != nil {
+			t.Fatalf("brownfield .trellis/handoffs/.gitkeep was unexpectedly removed: %v", err)
+		}
+		assertContains(t, res.Preserved, ".trellis/handoffs/")
+
+		// Other ephemeral dirs must still not get .gitkeep files created.
+		for _, d := range []string{".trellis/tickets", ".trellis/verdicts", ".trellis/observations"} {
+			if _, err := os.Stat(filepath.Join(tmp, filepath.FromSlash(d), ".gitkeep")); !os.IsNotExist(err) {
+				t.Fatalf("must not create .gitkeep inside %s", d)
+			}
+			assertContains(t, res.Created, d+"/")
+		}
+
+		// .trellis/handoffs/ must appear only once in .gitignore; remaining entries appended.
+		rawGI, err := os.ReadFile(filepath.Join(tmp, ".gitignore"))
+		if err != nil {
+			t.Fatalf("read .gitignore: %v", err)
+		}
+		counts := map[string]int{}
+		for _, line := range strings.Split(string(rawGI), "\n") {
+			counts[strings.TrimSpace(line)]++
+		}
+		for _, entry := range []string{
+			".trellis/handoffs/",
+			".trellis/tickets/",
+			".trellis/verdicts/",
+			".trellis/observations/",
+			".trellis/tmp/",
+			".trellis/runs/",
+			".trellis/readiness-report.json",
+		} {
+			if counts[entry] != 1 {
+				t.Fatalf("expected %q exactly once, got %d in:\n%s", entry, counts[entry], string(rawGI))
+			}
+		}
+	})
+}
+
+func TestAuditFreshCloneAndEphemeralGitignore(t *testing.T) {
+	fullEphemeralGI := strings.Join([]string{
+		".env",
+		".claude/settings.local.json",
+		".trellis/handoffs/",
+		".trellis/tickets/",
+		".trellis/verdicts/",
+		".trellis/observations/",
+		".trellis/runs/",
+		".trellis/tmp/",
+	}, "\n") + "\n"
+
+	setupFreshClone := func(t *testing.T) string {
+		t.Helper()
+		tmp := t.TempDir()
+		mustWrite(t, filepath.Join(tmp, "go.mod"), "module freshclone\n\ngo 1.24\n")
+		mustWrite(t, filepath.Join(tmp, "AGENTS.md"), "# AGENTS.md\n\n- test: go test ./...\n")
+		mustWrite(t, filepath.Join(tmp, "constraints.md"), "# constraints\n")
+		mustWrite(t, filepath.Join(tmp, "internal/arch_test.go"), "package internal_test\n")
+		mustWrite(t, filepath.Join(tmp, ".github/workflows/ci.yml"), "name: CI\n")
+		mustWrite(t, filepath.Join(tmp, "bin/hermit"), "#!/bin/sh\n")
+		mustWrite(t, filepath.Join(tmp, "feature-map.md"), "# feature-map\n")
+		mustWrite(t, filepath.Join(tmp, ".github/CODEOWNERS"), "/.github/workflows/ @org/sec\n/.trellis/garden.yaml @org/platform\n")
+		mustWrite(t, filepath.Join(tmp, ".gitignore"), fullEphemeralGI)
+		mustWrite(t, filepath.Join(tmp, ".trellis/postmortems/.gitkeep"), "")
+		return tmp
+	}
+
+	t.Run("fresh_clone_without_ephemeral_dirs_passes_trellis_dirs_and_audit", func(t *testing.T) {
+		tmp := setupFreshClone(t)
+		for _, maturity := range []string{garden.MaturityMVP, garden.MaturityMaintained, garden.MaturityCritical} {
+			r := garden.AuditGardenWithOptions(tmp, garden.AuditOptions{Maturity: maturity})
+			if r.OverallStatus != garden.AuditReady || r.ExitCode != 0 {
+				t.Fatalf("maturity=%s: expected READY on fresh clone, got %+v", maturity, r)
+			}
+			wantSev := "required"
+			if maturity == garden.MaturityMVP {
+				wantSev = "recommended"
+			}
+			assertCheckStatusAndSeverity(t, r, "trellis_dirs", "PASS", wantSev)
+			assertCheckStatusAndSeverity(t, r, "gitignore_ephemeral_trellis", "PASS", wantSev)
+		}
+	})
+
+	t.Run("missing_postmortems_dir_graduated_severity", func(t *testing.T) {
+		tmp := setupFreshClone(t)
+		if err := os.RemoveAll(filepath.Join(tmp, ".trellis/postmortems")); err != nil {
+			t.Fatal(err)
+		}
+
+		for _, tc := range []struct {
+			maturity   string
+			wantStatus string
+			wantSev    string
+			wantExit   int
+		}{
+			{garden.MaturityMVP, "WARN", "recommended", 0},
+			{garden.MaturityMaintained, "FAIL", "required", 1},
+			{garden.MaturityCritical, "FAIL", "required", 1},
+		} {
+			r := garden.AuditGardenWithOptions(tmp, garden.AuditOptions{Maturity: tc.maturity})
+			if r.ExitCode != tc.wantExit {
+				t.Fatalf("maturity=%s: got exit %d, want %d (report=%+v)", tc.maturity, r.ExitCode, tc.wantExit, r)
+			}
+			chk := assertCheckStatusAndSeverity(t, r, "trellis_dirs", tc.wantStatus, tc.wantSev)
+			if !strings.Contains(chk.Detail, ".trellis/postmortems") {
+				t.Fatalf("expected detail mentioning .trellis/postmortems, got %q", chk.Detail)
+			}
+		}
+		// Regular file at .trellis/postmortems (not a directory) must also fail trellis_dirs.
+		mustWrite(t, filepath.Join(tmp, ".trellis/postmortems"), "not a dir\n")
+		rFile := garden.AuditGardenWithOptions(tmp, garden.AuditOptions{Maturity: garden.MaturityMaintained})
+		if rFile.ExitCode != 1 || rFile.OverallStatus != garden.AuditGapsFound {
+			t.Fatalf("expected GAPS_FOUND when .trellis/postmortems is a file, got %+v", rFile)
+		}
+		assertCheckStatusAndSeverity(t, rFile, "trellis_dirs", "FAIL", "required")
+	})
+
+	t.Run("missing_gitignore_ephemeral_rules_graduated_severity_and_canonical_order", func(t *testing.T) {
+		tmp := setupFreshClone(t)
+		mustWrite(t, filepath.Join(tmp, ".gitignore"), ".env\n.claude/settings.local.json\n")
+
+		wantMissing := ".trellis/handoffs/, .trellis/tickets/, .trellis/verdicts/, .trellis/observations/, .trellis/runs/, .trellis/tmp/"
+		for _, tc := range []struct {
+			maturity   string
+			wantStatus string
+			wantSev    string
+			wantExit   int
+		}{
+			{garden.MaturityMVP, "WARN", "recommended", 0},
+			{garden.MaturityMaintained, "FAIL", "required", 1},
+			{garden.MaturityCritical, "FAIL", "required", 1},
+		} {
+			r := garden.AuditGardenWithOptions(tmp, garden.AuditOptions{Maturity: tc.maturity})
+			if r.ExitCode != tc.wantExit {
+				t.Fatalf("maturity=%s: got exit %d, want %d (report=%+v)", tc.maturity, r.ExitCode, tc.wantExit, r)
+			}
+			chk := assertCheckStatusAndSeverity(t, r, "gitignore_ephemeral_trellis", tc.wantStatus, tc.wantSev)
+			if !strings.Contains(chk.Detail, wantMissing) {
+				t.Fatalf("expected canonical missing list %q in detail %q", wantMissing, chk.Detail)
+			}
+		}
+
+		// Completely absent .gitignore reports all 6 ephemeral directories missing.
+		if err := os.Remove(filepath.Join(tmp, ".gitignore")); err != nil {
+			t.Fatal(err)
+		}
+		rNoGI := garden.AuditGardenWithOptions(tmp, garden.AuditOptions{Maturity: garden.MaturityMVP})
+		chkNoGI := assertCheckStatusAndSeverity(t, rNoGI, "gitignore_ephemeral_trellis", "WARN", "recommended")
+		if !strings.Contains(chkNoGI.Detail, wantMissing) {
+			t.Fatalf("absent .gitignore: expected %q in detail %q", wantMissing, chkNoGI.Detail)
+		}
+
+		// Partial coverage reports only missing dirs in canonical order.
+		mustWrite(t, filepath.Join(tmp, ".gitignore"), strings.Join([]string{
+			".env",
+			".trellis/handoffs/",
+			".trellis/tickets/",
+			".trellis/observations/",
+			".trellis/runs/",
+		}, "\n")+"\n")
+		rPartial := garden.AuditGardenWithOptions(tmp, garden.AuditOptions{Maturity: garden.MaturityMaintained})
+		chkPartial := assertCheckStatusAndSeverity(t, rPartial, "gitignore_ephemeral_trellis", "FAIL", "required")
+		wantPartial := ".gitignore missing ephemeral .trellis ignore rules: .trellis/verdicts/, .trellis/tmp/"
+		if chkPartial.Detail != wantPartial {
+			t.Fatalf("got detail %q, want %q", chkPartial.Detail, wantPartial)
+		}
+	})
+
+	t.Run("accepted_pattern_forms_leading_prefixes_crlf_and_file_negation", func(t *testing.T) {
+		cases := []struct {
+			name    string
+			content string
+		}{
+			{
+				name: "mixed_valid_forms_and_prefixes",
+				content: strings.Join([]string{
+					".env",
+					".trellis/handoffs",
+					"/.trellis/tickets/",
+					"/.trellis/verdicts/*",
+					"/.trellis/observations/**",
+					"/.trellis/runs/",
+					"/.trellis/tmp/*",
+				}, "\n") + "\n",
+			},
+			{
+				name: "crlf_line_endings",
+				content: strings.Join([]string{
+					".env",
+					".trellis/handoffs/",
+					".trellis/tickets/",
+					".trellis/verdicts/",
+					".trellis/observations/",
+					".trellis/runs/",
+					".trellis/tmp/",
+				}, "\r\n") + "\r\n",
+			},
+			{
+				name: "file_specific_negation_preserves_directory_coverage",
+				content: strings.Join([]string{
+					".env",
+					".trellis/handoffs/",
+					"!.trellis/handoffs/.gitkeep",
+					".trellis/tickets/",
+					".trellis/verdicts/",
+					".trellis/observations/",
+					".trellis/runs/",
+					".trellis/tmp/",
+				}, "\n") + "\n",
+			},
+			{
+				name: "directory_negation_then_re_ignore_restores_coverage",
+				content: strings.Join([]string{
+					".env",
+					".trellis/handoffs/",
+					"!.trellis/handoffs/",
+					".trellis/handoffs/**",
+					".trellis/tickets/",
+					".trellis/verdicts/",
+					".trellis/observations/",
+					".trellis/runs/",
+					".trellis/tmp/",
+				}, "\n") + "\n",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				tmp := setupFreshClone(t)
+				mustWrite(t, filepath.Join(tmp, ".gitignore"), tc.content)
+				r := garden.AuditGardenWithOptions(tmp, garden.AuditOptions{Maturity: garden.MaturityMaintained})
+				if r.ExitCode != 0 || r.OverallStatus != garden.AuditReady {
+					t.Fatalf("%s: expected READY, got %+v", tc.name, r)
+				}
+				assertCheckStatusAndSeverity(t, r, "gitignore_ephemeral_trellis", "PASS", "required")
+			})
+		}
+	})
+
+	t.Run("rejected_patterns_and_order_sensitive_directory_negation", func(t *testing.T) {
+		baseFive := strings.Join([]string{
+			".env",
+			".trellis/tickets/",
+			".trellis/verdicts/",
+			".trellis/observations/",
+			".trellis/runs/",
+			".trellis/tmp/",
+		}, "\n") + "\n"
+
+		cases := []struct {
+			name    string
+			content string
+			wantDir string
+		}{
+			{
+				name:    "commented_out_rule",
+				content: baseFive + "# .trellis/handoffs/\n",
+				wantDir: ".trellis/handoffs/",
+			},
+			{
+				name:    "negation_only_rule",
+				content: baseFive + "!.trellis/handoffs/\n",
+				wantDir: ".trellis/handoffs/",
+			},
+			{
+				name:    "directory_negation_after_positive_resets_coverage",
+				content: baseFive + ".trellis/handoffs/\n!.trellis/handoffs/\n",
+				wantDir: ".trellis/handoffs/",
+			},
+			{
+				name:    "directory_wildcard_negation_resets_coverage",
+				content: baseFive + ".trellis/handoffs/\n!/.trellis/handoffs/*\n",
+				wantDir: ".trellis/handoffs/",
+			},
+			{
+				name:    "dot_prefix_rejected",
+				content: baseFive + "./.trellis/handoffs/*\n",
+				wantDir: ".trellis/handoffs/",
+			},
+			{
+				name:    "root_dot_prefix_rejected",
+				content: baseFive + "/./.trellis/handoffs/**\n",
+				wantDir: ".trellis/handoffs/",
+			},
+			{
+				name:    "multiple_root_slashes_rejected",
+				content: baseFive + "///.trellis/handoffs/\n",
+				wantDir: ".trellis/handoffs/",
+			},
+			{
+				name:    "repeated_dot_prefix_rejected",
+				content: baseFive + "././.trellis/handoffs/*\n",
+				wantDir: ".trellis/handoffs/",
+			},
+			{
+				name:    "sibling_prefix_rejected",
+				content: baseFive + ".trellis/handoffs-backup/\n",
+				wantDir: ".trellis/handoffs/",
+			},
+			{
+				name:    "single_file_ignore_rejected",
+				content: baseFive + ".trellis/handoffs/handoff.yaml\n",
+				wantDir: ".trellis/handoffs/",
+			},
+			{
+				name:    "bare_star_wildcard_rejected",
+				content: ".env\n*\n",
+				wantDir: ".trellis/handoffs/",
+			},
+			{
+				name:    "bare_double_star_wildcard_rejected",
+				content: ".env\n**\n",
+				wantDir: ".trellis/handoffs/",
+			},
+			{
+				name:    "blanket_trellis_dir_rejected",
+				content: ".env\n.trellis/\n",
+				wantDir: ".trellis/handoffs/",
+			},
+			{
+				name:    "blanket_trellis_glob_rejected",
+				content: ".env\n.trellis/**\n",
+				wantDir: ".trellis/handoffs/",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				tmp := setupFreshClone(t)
+				mustWrite(t, filepath.Join(tmp, ".gitignore"), tc.content)
+				r := garden.AuditGardenWithOptions(tmp, garden.AuditOptions{Maturity: garden.MaturityMaintained})
+				if r.ExitCode != 1 || r.OverallStatus != garden.AuditGapsFound {
+					t.Fatalf("%s: expected GAPS_FOUND, got %+v", tc.name, r)
+				}
+				chk := assertCheckStatusAndSeverity(t, r, "gitignore_ephemeral_trellis", "FAIL", "required")
+				if !strings.Contains(chk.Detail, tc.wantDir) {
+					t.Fatalf("%s: expected %q in detail %q", tc.name, tc.wantDir, chk.Detail)
+				}
+			})
+		}
+	})
+
+	t.Run("readiness_report_schema_exact_5_keys", func(t *testing.T) {
+		tmp := setupFreshClone(t)
+		r := garden.AuditGardenWithOptions(tmp, garden.AuditOptions{Maturity: garden.MaturityMaintained})
+		raw, err := json.Marshal(r)
+		if err != nil {
+			t.Fatalf("marshal report: %v", err)
+		}
+		var decoded map[string]any
+		if err := json.Unmarshal(raw, &decoded); err != nil {
+			t.Fatalf("unmarshal report: %v", err)
+		}
+		checks, ok := decoded["checks"].([]any)
+		if !ok {
+			t.Fatalf("expected checks array")
+		}
+		found := false
+		for _, item := range checks {
+			m, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			if m["id"] == "gitignore_ephemeral_trellis" {
+				found = true
+				if len(m) != 5 {
+					t.Fatalf("expected exactly 5 keys in AuditCheck, got %v", m)
+				}
+				if detail, _ := m["detail"].(string); detail == "" {
+					t.Fatalf("expected non-empty detail")
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("gitignore_ephemeral_trellis not found in marshaled checks")
+		}
+	})
+}
+
+func assertContains(t *testing.T, items []string, want string) {
+	t.Helper()
+	for _, it := range items {
+		if it == want {
+			return
+		}
+	}
+	t.Fatalf("expected %q in %v", want, items)
 }

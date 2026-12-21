@@ -28,7 +28,7 @@ stages:
 
   - id: "verify_diff"
     kind: "deterministic_gate"
-    command: "verify-gate diff-integrity --base origin/main --head HEAD --out .trellis/verdicts/diff-integrity.receipt.json"
+    command: "verify-gate diff-integrity --base origin/main --head HEAD --out .trellis/tmp/diff-integrity.receipt.json"
     execution_boundary: "out_of_band"
     required_gates: ["G1_provenance", "G2_test_integrity"]
     goal_gate: true
@@ -38,7 +38,7 @@ stages:
 
   - id: "verify_blast_radius"
     kind: "deterministic_gate"
-    command: "verify-gate blast-radius --ticket .trellis/tickets/active.md --base origin/main --head HEAD --out .trellis/verdicts/blast-radius.receipt.json"
+    command: "verify-gate blast-radius --ticket .trellis/tickets/active.md --base origin/main --head HEAD --out .trellis/tmp/blast-radius.receipt.json"
     execution_boundary: "out_of_band"
     required_gates: ["G5_blast_radius"]
     goal_gate: true
@@ -65,6 +65,9 @@ stages:
         max: 1
         draft: false
         labels: ["trellis:tier-1"]
-    attach_artifacts:
-      - ".trellis/verdicts/diff-integrity.receipt.json"
-      - ".trellis/verdicts/blast-radius.receipt.json"
+    pr_evidence_summary:
+      commit_to_git: false
+      sources:
+        - ".trellis/tmp/diff-integrity.receipt.json"
+        - ".trellis/tmp/blast-radius.receipt.json"
+        - ".trellis/verdicts/"

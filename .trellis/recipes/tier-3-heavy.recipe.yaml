@@ -3,7 +3,7 @@ recipe_id: "tier-3-heavy"
 tier: 3
 door_type: "one-way"
 stop_before_implementation: true
-description: "One-way-door architecture, security, or tenancy change: deep grilling, ADR + spec_hash sign-off, HITL-aware ready frontier, full Certance G1-G5 + runtime proof, 3-persona adversarial council, and Explainability Bar merge gate."
+description: "One-way-door architecture, security, or tenancy change: deep grilling, ADR + spec_hash sign-off, HITL-aware ready frontier, full Certance G1-G5 + runtime proof, 3-persona adversarial council, and a PR with expert review on the current commit."
 
 sandbox:
   provider: "docker-microvm"
@@ -58,7 +58,7 @@ stages:
         context_isolation: "fresh"
       - id: "verify_deterministic"
         kind: "deterministic_gate"
-        command: "verify-gate diff-integrity --base origin/main --head HEAD && verify-gate blast-radius --ticket ${slice.path} --handoff .trellis/handoffs/handoff.yaml --base origin/main --head HEAD"
+        command: "verify-gate tier3 --ticket ${slice.path} --handoff .trellis/handoffs/handoff.yaml"
         execution_boundary: "out_of_band"
         required_gates: ["G1_provenance", "G2_test_integrity", "G4_contract_check", "G5_blast_radius"]
         goal_gate: true
@@ -90,20 +90,21 @@ stages:
       retry_target: "implement_slices"
       max_retries: 3
 
-  - id: "expert_merge_gate"
-    kind: "human_approval"
-    required_roles: ["named-codeowner", "security-reviewer"]
-    require_explainability_bar: true
-    reject_waiver_on_gates: ["G1_provenance"]
-    expires_on_commit_change: true
-
   - id: "emit_release_pr"
     kind: "safe_output"
     capabilities:
       create_pull_request:
         max: 1
-        draft: false
-        labels: ["trellis:tier-3", "needs-merge-queue"]
-    attach_artifacts:
-      - ".trellis/handoffs/handoff.yaml"
-      - ".trellis/verdicts/"
+        draft: true
+        allow_ready_fallback: true
+        labels: ["trellis:tier-3"]
+    pr_evidence_summary:
+      commit_to_git: false
+      include: ["observable_change", "how_to_verify", "remaining_risk"]
+
+  - id: "expert_merge_gate"
+    kind: "pull_request_review"
+    required_roles: ["named-codeowner", "security-reviewer"]
+    require_explainability_bar: true
+    reject_waiver_on_gates: ["G1_provenance"]
+    expires_on_commit_change: true

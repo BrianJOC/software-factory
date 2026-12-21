@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/BrianJOC/software-factory/internal/gate"
@@ -27,6 +29,49 @@ func run(args []string) int {
 	var outPath string
 
 	switch sub {
+	case "tier3":
+		fs := flag.NewFlagSet("tier3", flag.ContinueOnError)
+		repo := fs.String("repo", ".", "clean ticket checkout")
+		base := fs.String("base", os.Getenv("TRELLIS_SLICE_BASE"), "trusted slice base, defaults to origin/main")
+		root := fs.String("factory", os.Getenv("TRELLIS_FACTORY_ROOT"), "factory root containing contracts and schemas")
+		ticket := fs.String("ticket", "", "assigned ticket path")
+		handoff := fs.String("handoff", "", "active handoff path")
+		if fs.Parse(rest) != nil || fs.NArg() != 0 || *handoff == "" || *ticket == "" {
+			return gate.ExitInconclusive
+		}
+		if *root == "" {
+			*root = *repo
+		}
+		if *base == "" {
+			*base = "origin/main"
+		}
+		checks := gate.CheckTier3(gate.Tier3Inputs{
+			Repo: *repo, Ticket: *ticket, Handoff: *handoff, Base: *base,
+			ExpectedHead: os.Getenv("TRELLIS_SLICE_HEAD"), Schemas: filepath.Join(*root, "schemas"), Factory: *root,
+			ValidateContracts: func(dir string) int {
+				cmd := exec.Command("validate-factory", "--root", dir, "--strict", "--check-recipes")
+				if err := cmd.Run(); err != nil {
+					if failure, ok := err.(*exec.ExitError); ok && failure.ExitCode() == gate.ExitFail {
+						return gate.ExitFail
+					}
+					return gate.ExitInconclusive
+				}
+				return gate.ExitVerified
+			},
+		})
+		enc := json.NewEncoder(os.Stdout)
+		for _, check := range checks {
+			if err := enc.Encode(check); err != nil {
+				return gate.ExitInconclusive
+			}
+			if check.ExitCode != 0 {
+				return check.ExitCode
+			}
+		}
+		if len(checks) != 4 {
+			return gate.ExitInconclusive
+		}
+		return gate.ExitVerified
 	case "diff-integrity":
 		fs := flag.NewFlagSet("diff-integrity", flag.ContinueOnError)
 		repo := fs.String("repo", ".", "git repository directory")
@@ -203,5 +248,5 @@ func run(args []string) int {
 }
 
 func printUsage() {
-	fmt.Fprintln(os.Stderr, "Usage: verify-gate <diff-integrity|blast-radius|decision-coverage|secret-guard|redact|plan-guard|assumption-graph> [flags]")
+	fmt.Fprintln(os.Stderr, "Usage: verify-gate <tier3|diff-integrity|blast-radius|decision-coverage|secret-guard|redact|plan-guard|assumption-graph> [flags]")
 }

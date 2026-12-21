@@ -160,17 +160,22 @@ func AuditGardenWithOptions(targetDir string, opts AuditOptions) ReadinessReport
 		})
 	}
 
-	// 5. .trellis/ state directories (recommended in mvp, required in maintained/critical)
+	// 5. Durable .trellis/ state directory (recommended in mvp, required in maintained/critical)
 	sev = reqOrRec(MaturityMaintained)
-	if dirExists(filepath.Join(absTarget, ".trellis/handoffs")) &&
-		dirExists(filepath.Join(absTarget, ".trellis/tickets")) &&
-		dirExists(filepath.Join(absTarget, ".trellis/verdicts")) &&
-		dirExists(filepath.Join(absTarget, ".trellis/postmortems")) {
-		checks = append(checks, AuditCheck{ID: "trellis_dirs", Status: "PASS", Severity: sev, Detail: ".trellis state directories present"})
+	if dirExists(filepath.Join(absTarget, ".trellis/postmortems")) {
+		checks = append(checks, AuditCheck{
+			ID:       "trellis_dirs",
+			Status:   "PASS",
+			Severity: sev,
+			Detail:   ".trellis/postmortems durable state directory present",
+		})
 	} else {
 		checks = append(checks, AuditCheck{
-			ID: "trellis_dirs", Status: failStatus(sev), Severity: sev,
-			Detail: "missing .trellis/{handoffs,tickets,verdicts,postmortems}", Remediation: "Run `garden-init init --target <repo>` to scaffold .trellis/.",
+			ID:          "trellis_dirs",
+			Status:      failStatus(sev),
+			Severity:    sev,
+			Detail:      "missing durable .trellis/postmortems directory",
+			Remediation: "Run `garden-init init --target <repo>` to scaffold .trellis/postmortems/.",
 		})
 	}
 
@@ -205,6 +210,10 @@ func AuditGardenWithOptions(targetDir string, opts AuditOptions) ReadinessReport
 			Remediation: "Run `garden-init init --target <repo>` to add secret, agent-settings, and Terraform state/plan ignore rules.",
 		})
 	}
+
+	// 6b. Ephemeral .trellis/ .gitignore hygiene (recommended in mvp, required in maintained/critical)
+	sev = reqOrRec(MaturityMaintained)
+	checks = append(checks, checkGitignoreEphemeralTrellis(giText, giErr, sev, failStatus(sev)))
 
 	// 7. No duplicate skill discovery (.agents/skills + .claude/skills) (required at all levels)
 	if dirExists(filepath.Join(absTarget, ".agents/skills")) && dirExists(filepath.Join(absTarget, ".claude/skills")) {
@@ -715,4 +724,93 @@ func countLines(s string) int {
 		n++
 	}
 	return n
+}
+
+var requiredEphemeralTrellisDirs = []string{
+	".trellis/handoffs",
+	".trellis/tickets",
+	".trellis/verdicts",
+	".trellis/observations",
+	".trellis/runs",
+	".trellis/tmp",
+}
+
+func checkGitignoreEphemeralTrellis(giText string, giErr error, severity, nonPassStatus string) AuditCheck {
+	missing := missingEphemeralTrellisGitignore(giText, giErr)
+	if len(missing) == 0 {
+		return AuditCheck{
+			ID:       "gitignore_ephemeral_trellis",
+			Status:   "PASS",
+			Severity: severity,
+			Detail:   ".gitignore ignores ephemeral .trellis directories",
+		}
+	}
+	return AuditCheck{
+		ID:          "gitignore_ephemeral_trellis",
+		Status:      nonPassStatus,
+		Severity:    severity,
+		Detail:      fmt.Sprintf(".gitignore missing ephemeral .trellis ignore rules: %s", strings.Join(missing, ", ")),
+		Remediation: "Run `garden-init init --target <repo>` to add ephemeral .trellis/ ignore rules to .gitignore.",
+	}
+}
+
+func missingEphemeralTrellisGitignore(giText string, giErr error) []string {
+	covered := make(map[string]bool, len(requiredEphemeralTrellisDirs))
+	if giErr == nil {
+		normText := strings.ReplaceAll(giText, "\r\n", "\n")
+		for _, rawLine := range strings.Split(normText, "\n") {
+			if rawLine == "" || strings.HasPrefix(rawLine, "#") {
+				continue
+			}
+			line := stripUnescapedTrailingSpaces(rawLine)
+			if line == "" {
+				continue
+			}
+			negated := strings.HasPrefix(line, "!")
+			if negated {
+				line = strings.TrimPrefix(line, "!")
+			}
+			norm := normalizeGitignorePattern(line)
+			for _, dir := range requiredEphemeralTrellisDirs {
+				if matchesEphemeralDirRule(norm, dir) {
+					covered[dir] = !negated
+				}
+			}
+		}
+	}
+	var missing []string
+	for _, dir := range requiredEphemeralTrellisDirs {
+		if !covered[dir] {
+			missing = append(missing, dir+"/")
+		}
+	}
+	return missing
+}
+
+// stripUnescapedTrailingSpaces removes trailing ASCII spaces (0x20) per gitignore(5),
+// preserving escaped trailing spaces ("\ "), leading whitespace, and tabs.
+func stripUnescapedTrailingSpaces(line string) string {
+	end := len(line)
+	for end > 0 && line[end-1] == ' ' {
+		backslashes := 0
+		for i := end - 2; i >= 0 && line[i] == '\\'; i-- {
+			backslashes++
+		}
+		if backslashes%2 == 1 {
+			break
+		}
+		end--
+	}
+	return line[:end]
+}
+
+func normalizeGitignorePattern(pattern string) string {
+	if strings.HasPrefix(pattern, "/") {
+		return pattern[1:]
+	}
+	return pattern
+}
+
+func matchesEphemeralDirRule(norm, dir string) bool {
+	return norm == dir || norm == dir+"/" || norm == dir+"/*" || norm == dir+"/**"
 }

@@ -366,6 +366,363 @@ invalidated_by: PM-2026-9999
 	})
 }
 
+func TestDigestCanonicalAndLegacyVerdicts(t *testing.T) {
+	canonicalVerdict := func(verdictID, skill, verdict, findingsJSON string) string {
+		return `{
+  "schema_version": "1.0.0",
+  "verdict_id": "` + verdictID + `",
+  "ticket_id": "tkt-0003",
+  "spec_hash": "sha256:58ec53293e446853ad9cdd8e85f823c2cb367e18da499c03a6a060e3dbceb6fe",
+  "evaluated_commit_sha": "abcdef1234567",
+  "evidence_packet_sha256": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "reviewer": {
+    "skill": "` + skill + `",
+    "kind": "cross_model_agent",
+    "model": "test-model",
+    "isolation_mode": "read_only_ephemeral_fresh_context",
+    "builder_reasoning_stripped": true,
+    "review_axis": ["correctness"]
+  },
+  "verdict": "` + verdict + `",
+  "cycle_index": 1,
+  "max_cycles": 3,
+  "certance_gates": {
+    "G1_provenance": {"status": "PASS", "waivable": false, "detail": "ok"},
+    "G2_test_integrity": {"status": "PASS", "detail": "ok"},
+    "G3_behavioral_evidence": {"status": "PASS", "detail": "ok"},
+    "G4_contract_check": {"status": "PASS", "detail": "ok"},
+    "G5_blast_radius": {"status": "PASS", "detail": "ok"}
+  },
+  "decision_coverage": {"DEC-005": "VERIFIED"},
+  "findings": ` + findingsJSON + `,
+  "expires_on_commit_change": true
+}`
+	}
+
+	t.Run("canonical CHALLENGE and BLOCK findings decode reviewer.skill, location, claim, and candidate_rule", func(t *testing.T) {
+		tmp := t.TempDir()
+		mustWrite(t, filepath.Join(tmp, ".trellis/verdicts/01-challenge.json"), canonicalVerdict(
+			"VRD-0001",
+			"review-skeptic",
+			"CHALLENGE",
+			`[
+    {
+      "id": "FND-01",
+      "severity": "challenge",
+      "category": "boundaries",
+      "location": "internal/gate/diff_integrity.go:42",
+      "grounded_by": "diff hunk",
+      "claim": "Prefix match skipped leading dot-slash",
+      "remediation": "Normalize diff paths before prefix check",
+      "candidate_rule": "Require path normalization helper in gate checks"
+    }
+  ]`,
+		))
+		mustWrite(t, filepath.Join(tmp, ".trellis/verdicts/02-block.json"), canonicalVerdict(
+			"VRD-0002",
+			"review-principles",
+			"BLOCK",
+			`[
+    {
+      "id": "FND-02",
+      "severity": "blocking",
+      "category": "schema-compat",
+      "location": "internal/retro/digest.go:181",
+      "grounded_by": "schemas/verdict.schema.json",
+      "claim": "Flat string reviewer drops canonical verdicts",
+      "remediation": "Decode reviewer via json.RawMessage",
+      "candidate_rule": null
+    }
+  ]`,
+		))
+
+		d, err := retro.BuildRetroDigest(tmp, retro.DigestOptions{Since: "14d"})
+		if err != nil {
+			t.Fatalf("BuildRetroDigest failed: %v", err)
+		}
+		want := []retro.VerdictSignal{
+			{
+				File:          ".trellis/verdicts/01-challenge.json",
+				Reviewer:      "review-skeptic",
+				Verdict:       "CHALLENGE",
+				FindingID:     "FND-01",
+				Category:      "boundaries",
+				Severity:      "challenge",
+				Path:          "internal/gate/diff_integrity.go:42",
+				Message:       "Prefix match skipped leading dot-slash",
+				CandidateRule: "Require path normalization helper in gate checks",
+			},
+			{
+				File:          ".trellis/verdicts/02-block.json",
+				Reviewer:      "review-principles",
+				Verdict:       "BLOCK",
+				FindingID:     "FND-02",
+				Category:      "schema-compat",
+				Severity:      "blocking",
+				Path:          "internal/retro/digest.go:181",
+				Message:       "Flat string reviewer drops canonical verdicts",
+				CandidateRule: "",
+			},
+		}
+		if !reflect.DeepEqual(d.VerdictSignals, want) {
+			t.Fatalf("VerdictSignals mismatch:\ngot:  %+v\nwant: %+v", d.VerdictSignals, want)
+		}
+	})
+
+	t.Run("canonical PASS verdicts emit only findings with non-empty candidate_rule", func(t *testing.T) {
+		tmp := t.TempDir()
+		mustWrite(t, filepath.Join(tmp, ".trellis/verdicts/01-pass-with-rule.json"), canonicalVerdict(
+			"VRD-0003",
+			"review-principles",
+			"PASS",
+			`[
+    {
+      "id": "FND-01",
+      "severity": "advisory",
+      "category": "hygiene",
+      "location": "internal/retro/digest.go:200",
+      "grounded_by": "code review",
+      "claim": "Advisory note with candidate rule",
+      "remediation": "Add lint check",
+      "candidate_rule": "Enforce canonical verdict decoding"
+    },
+    {
+      "id": "FND-02",
+      "severity": "advisory",
+      "category": "hygiene",
+      "location": "internal/retro/digest.go:210",
+      "grounded_by": "code review",
+      "claim": "Advisory note without candidate rule",
+      "remediation": "None",
+      "candidate_rule": null
+    }
+  ]`,
+		))
+		mustWrite(t, filepath.Join(tmp, ".trellis/verdicts/02-pass-null-rule.json"), canonicalVerdict(
+			"VRD-0004",
+			"review-skeptic",
+			"PASS",
+			`[
+    {
+      "id": "FND-03",
+      "severity": "advisory",
+      "category": "hygiene",
+      "location": "internal/retro/digest.go:215",
+      "grounded_by": "code review",
+      "claim": "Purely informational",
+      "remediation": "None",
+      "candidate_rule": null
+    }
+  ]`,
+		))
+		mustWrite(t, filepath.Join(tmp, ".trellis/verdicts/03-pass-empty.json"), canonicalVerdict(
+			"VRD-0005",
+			"review-north-star",
+			"PASS",
+			`[]`,
+		))
+
+		d, err := retro.BuildRetroDigest(tmp, retro.DigestOptions{Since: "14d"})
+		if err != nil {
+			t.Fatalf("BuildRetroDigest failed: %v", err)
+		}
+		want := []retro.VerdictSignal{
+			{
+				File:          ".trellis/verdicts/01-pass-with-rule.json",
+				Reviewer:      "review-principles",
+				Verdict:       "PASS",
+				FindingID:     "FND-01",
+				Category:      "hygiene",
+				Severity:      "advisory",
+				Path:          "internal/retro/digest.go:200",
+				Message:       "Advisory note with candidate rule",
+				CandidateRule: "Enforce canonical verdict decoding",
+			},
+		}
+		if !reflect.DeepEqual(d.VerdictSignals, want) {
+			t.Fatalf("VerdictSignals mismatch:\ngot:  %+v\nwant: %+v", d.VerdictSignals, want)
+		}
+	})
+
+	t.Run("canonical BLOCK and CHALLENGE with empty findings emit top-level verdict signal", func(t *testing.T) {
+		tmp := t.TempDir()
+		mustWrite(t, filepath.Join(tmp, ".trellis/verdicts/01-block-empty.json"), canonicalVerdict(
+			"VRD-0006",
+			"review-north-star",
+			"BLOCK",
+			`[]`,
+		))
+		mustWrite(t, filepath.Join(tmp, ".trellis/verdicts/02-challenge-empty.json"), canonicalVerdict(
+			"VRD-0007",
+			"review-skeptic",
+			"CHALLENGE",
+			`[]`,
+		))
+
+		d, err := retro.BuildRetroDigest(tmp, retro.DigestOptions{Since: "14d"})
+		if err != nil {
+			t.Fatalf("BuildRetroDigest failed: %v", err)
+		}
+		want := []retro.VerdictSignal{
+			{
+				File:     ".trellis/verdicts/01-block-empty.json",
+				Reviewer: "review-north-star",
+				Verdict:  "BLOCK",
+			},
+			{
+				File:     ".trellis/verdicts/02-challenge-empty.json",
+				Reviewer: "review-skeptic",
+				Verdict:  "CHALLENGE",
+			},
+		}
+		if !reflect.DeepEqual(d.VerdictSignals, want) {
+			t.Fatalf("VerdictSignals mismatch:\ngot:  %+v\nwant: %+v", d.VerdictSignals, want)
+		}
+		clusterKeys := map[string]bool{}
+		for _, c := range d.CandidateClusters {
+			clusterKeys[c.ClusterKey] = true
+		}
+		if !clusterKeys["verdict:review-north-star"] || !clusterKeys["verdict:review-skeptic"] {
+			t.Fatalf("expected verdict clusters for review-north-star and review-skeptic, got %+v", d.CandidateClusters)
+		}
+	})
+
+	t.Run("mixed canonical and legacy directory, field precedence, fallback reviewer, and malformed files", func(t *testing.T) {
+		tmp := t.TempDir()
+		mustWrite(t, filepath.Join(tmp, ".trellis/verdicts/01-legacy.json"), `{
+  "reviewer": "review-principles",
+  "verdict": "CHALLENGE",
+  "findings": [
+    {
+      "id": "F-LEGACY",
+      "category": "auth",
+      "severity": "high",
+      "path": "internal/server/handler.go",
+      "message": "Legacy message",
+      "candidate_rule": "Legacy rule"
+    }
+  ]
+}`)
+		mustWrite(t, filepath.Join(tmp, ".trellis/verdicts/02-canonical.json"), canonicalVerdict(
+			"VRD-0008",
+			"review-skeptic",
+			"CHALLENGE",
+			`[
+    {
+      "id": "FND-08",
+      "severity": "challenge",
+      "category": "auth",
+      "location": "internal/server/handler.go:99",
+      "grounded_by": "diff",
+      "claim": "Canonical claim",
+      "remediation": "Add check",
+      "candidate_rule": "Canonical rule"
+    }
+  ]`,
+		))
+		mustWrite(t, filepath.Join(tmp, ".trellis/verdicts/03-precedence.json"), `{
+  "reviewer": {"skill": "  review-principles  "},
+  "verdict": "CHALLENGE",
+  "findings": [
+    {
+      "id": "F-PREC",
+      "category": "precedence",
+      "severity": "challenge",
+      "path": "legacy/path.go",
+      "location": "canonical/location.go:10",
+      "message": "legacy message wins",
+      "claim": "canonical claim loses",
+      "candidate_rule": ""
+    }
+  ]
+}`)
+		mustWrite(t, filepath.Join(tmp, ".trellis/verdicts/04-null-reviewer.json"), `{
+  "reviewer": null,
+  "verdict": "BLOCK",
+  "findings": []
+}`)
+		mustWrite(t, filepath.Join(tmp, ".trellis/verdicts/05-numeric-reviewer.json"), `{
+  "reviewer": 42,
+  "verdict": "BLOCK",
+  "findings": []
+}`)
+		mustWrite(t, filepath.Join(tmp, ".trellis/verdicts/06-missing-reviewer.json"), `{
+  "verdict": "BLOCK",
+  "findings": []
+}`)
+		mustWrite(t, filepath.Join(tmp, ".trellis/verdicts/07-malformed.json"), `{not valid json`)
+		mustWrite(t, filepath.Join(tmp, ".trellis/verdicts/08-empty-verdict.json"), `{"reviewer": "review-skeptic", "verdict": "   ", "findings": []}`)
+
+		d, err := retro.BuildRetroDigest(tmp, retro.DigestOptions{Since: "14d"})
+		if err != nil {
+			t.Fatalf("BuildRetroDigest failed: %v", err)
+		}
+		want := []retro.VerdictSignal{
+			{
+				File:          ".trellis/verdicts/01-legacy.json",
+				Reviewer:      "review-principles",
+				Verdict:       "CHALLENGE",
+				FindingID:     "F-LEGACY",
+				Category:      "auth",
+				Severity:      "high",
+				Path:          "internal/server/handler.go",
+				Message:       "Legacy message",
+				CandidateRule: "Legacy rule",
+			},
+			{
+				File:          ".trellis/verdicts/02-canonical.json",
+				Reviewer:      "review-skeptic",
+				Verdict:       "CHALLENGE",
+				FindingID:     "FND-08",
+				Category:      "auth",
+				Severity:      "challenge",
+				Path:          "internal/server/handler.go:99",
+				Message:       "Canonical claim",
+				CandidateRule: "Canonical rule",
+			},
+			{
+				File:          ".trellis/verdicts/03-precedence.json",
+				Reviewer:      "review-principles",
+				Verdict:       "CHALLENGE",
+				FindingID:     "F-PREC",
+				Category:      "precedence",
+				Severity:      "challenge",
+				Path:          "legacy/path.go",
+				Message:       "legacy message wins",
+				CandidateRule: "",
+			},
+			{
+				File:     ".trellis/verdicts/04-null-reviewer.json",
+				Reviewer: "",
+				Verdict:  "BLOCK",
+			},
+			{
+				File:     ".trellis/verdicts/05-numeric-reviewer.json",
+				Reviewer: "",
+				Verdict:  "BLOCK",
+			},
+			{
+				File:     ".trellis/verdicts/06-missing-reviewer.json",
+				Reviewer: "",
+				Verdict:  "BLOCK",
+			},
+		}
+		if !reflect.DeepEqual(d.VerdictSignals, want) {
+			t.Fatalf("VerdictSignals mismatch:\ngot:  %+v\nwant: %+v", d.VerdictSignals, want)
+		}
+		var authCluster *retro.WeedCluster
+		for i := range d.CandidateClusters {
+			if d.CandidateClusters[i].ClusterKey == "tag:auth" {
+				authCluster = &d.CandidateClusters[i]
+				break
+			}
+		}
+		if authCluster == nil || authCluster.SignalCount != 2 || !reflect.DeepEqual(authCluster.VerdictRefs, []string{".trellis/verdicts/01-legacy.json#F-LEGACY", ".trellis/verdicts/02-canonical.json#FND-08"}) {
+			t.Fatalf("expected cluster tag:auth with 2 signals (legacy+canonical), got %+v", d.CandidateClusters)
+		}
+	})
+}
+
 func captureStdout(t *testing.T, fn func() int) (string, int) {
 	t.Helper()
 	origStdout := os.Stdout
