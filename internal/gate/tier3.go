@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/BrianJOC/software-factory/internal/gitdiff"
 )
 
 // Tier3Inputs pins the same revision pair for all four deterministic gates.
@@ -27,10 +29,8 @@ func (v Tier3Inputs) git(args ...string) string {
 	return strings.TrimSpace(string(b))
 }
 func (v Tier3Inputs) clean(head string) bool {
-	cmd := exec.Command("git", "status", "--porcelain", "--untracked-files=all")
-	cmd.Dir = v.Repo
-	b, err := cmd.Output()
-	return err == nil && len(b) == 0 && head != "" && v.git("rev-parse", "--verify", "HEAD^{commit}") == head
+	actual, err := gitdiff.CleanHead(v.Repo, false)
+	return err == nil && actual == head
 }
 func fileDigest(path string) (string, error) {
 	b, err := os.ReadFile(path)
@@ -163,6 +163,7 @@ func CheckTier3(v Tier3Inputs) []Receipt {
 		return stop("contract-check", err)
 	}
 	seen := map[string]bool{}
+	assigned := false
 	for _, path := range files {
 		t, err := loadTicketMap(path, v.Schemas)
 		if err != nil {
@@ -173,8 +174,11 @@ func CheckTier3(v Tier3Inputs) []Receipt {
 			return stop("contract-check", fmt.Errorf("duplicate or stale ticket %s", id))
 		}
 		seen[id] = true
+		if id == details["ticket_id"] && filepath.Clean(path) == filepath.Clean(v.Ticket) {
+			assigned = true
+		}
 	}
-	if !seen[details["ticket_id"]] {
+	if !assigned {
 		return stop("contract-check", fmt.Errorf("assigned ticket absent from coverage"))
 	}
 	g4 := CheckDecisionCoverage(v.Handoff, files, v.Schemas, head)

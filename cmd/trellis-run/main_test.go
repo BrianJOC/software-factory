@@ -638,16 +638,21 @@ func TestTier3NativeReceiptStream(t *testing.T) {
 	for fault, reason := range map[string]string{
 		"": "", "digest": "receipt digest", "payload": "receipt digest", "mixed": "inconsistent gate revisions", "head": "assigned head", "base": "assigned base", "substitute": "native receipt", "scope-ticket": "scope ticket",
 		"provenance": "missing gate results [G1_provenance]", "contract-check": "missing gate results [G4_contract_check]",
+		"diff-integrity": "missing gate results [G2_test_integrity]", "blast-radius": "missing gate results [G5_blast_radius]",
 		"ticket_sha256": "provenance differs", "handoff_sha256": "handoff differs",
 	} {
 		t.Run("case-"+fault, func(t *testing.T) {
 			t.Setenv("TRELLIS_SLICE_BASE", strings.Repeat("1", 40))
-			t.Setenv("TRELLIS_SLICE_HEAD", strings.Repeat("2", 40))
 			root := seedRunnerWorkspace(t)
-			testFile(t, filepath.Join(root, "receipts"), nativeFixture(root, "tr-0001", fault))
 			steps := strings.Replace(probeGate(0, true), "echo executed >> marker && exit 0", "cat receipts", 1)
 			steps += "        required_gates: [\"G1_provenance\", \"G2_test_integrity\", \"G4_contract_check\", \"G5_blast_radius\"]\n"
 			testFile(t, filepath.Join(root, "study.yaml"), probeHeader+steps)
+			testFile(t, filepath.Join(root, ".gitignore"), "/receipts\n")
+			gitTest(t, root, "init", "-q")
+			gitTest(t, root, "add", ".")
+			gitTest(t, root, "commit", "-qm", "candidate")
+			t.Setenv("TRELLIS_SLICE_HEAD", gitTest(t, root, "rev-parse", "HEAD"))
+			testFile(t, filepath.Join(root, "receipts"), nativeFixture(root, "tr-0001", fault))
 			st, err := runner.Start(runner.RunOptions{RepoDir: root, RunID: "study", Mode: "exec", RecipePath: "study.yaml"})
 			closed := st.TicketStates["tr-0001"] == "closed"
 			if err != nil || closed != (fault == "") || st.Status != "WAITING_HITL" || !strings.Contains(st.LastMessage, reason) {
@@ -678,19 +683,41 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 		{"before-gate-head", "head"},
 		{"omit-provenance", "missing native requirement g1_provenance"},
 		{"before-runtime-dirty", "checkout"},
+		{"control-single", ""},
+		{"before-gate-head-single", "head"},
+		{"before-runtime-dirty-single", "checkout"},
+		{"before-runtime-head-single", "head"},
+		{"after-runtime-head-single", "head"},
+		{"after-runtime-dirty-single", "checkout"},
+		{"before-runtime-assume-unchanged-single", "checkout"},
+		{"after-runtime-skip-worktree-single", "checkout"},
+		{"before-runtime-skip-worktree", "checkout"},
+		{"after-runtime-assume-unchanged", "checkout"},
 		{"before-runtime-head", "head"},
 		{"before-runtime-handoff", "handoff"},
 		{"after-runtime-head", "head"},
 		{"after-runtime-handoff", "handoff"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			single := strings.HasSuffix(tc.name, "-single")
+			tc.name = strings.TrimSuffix(tc.name, "-single")
 			root := seedRunnerWorkspace(t)
 			gitTest(t, root, "init", "-q")
-			gitTest(t, root, "commit", "-qm", "base", "--allow-empty")
+			testFile(t, filepath.Join(root, "tracked.txt"), "base")
+			gitTest(t, root, "add", "tracked.txt")
+			gitTest(t, root, "commit", "-qm", "base")
 			base := gitTest(t, root, "rev-parse", "HEAD")
 			gitTest(t, root, "update-ref", "refs/remotes/origin/main", base)
 			dir := filepath.Join(t.TempDir(), "ticket")
-			gitTest(t, root, "worktree", "add", "-q", "--detach", dir)
+			reported := dir
+			if single {
+				dir, reported = root, ""
+				// The fixture recipe is local input, created after the commit.
+				testFile(t, filepath.Join(root, ".gitignore"), "/study.yaml\n")
+				gitTest(t, root, "add", ".")
+			} else {
+				gitTest(t, root, "worktree", "add", "-q", "--detach", dir)
+			}
 			gitTest(t, dir, "commit", "-qm", "candidate", "--allow-empty")
 			head := gitTest(t, dir, "rev-parse", "HEAD")
 			t.Setenv("TRELLIS_SLICE_BASE", base)
@@ -727,13 +754,19 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 			if build.StepID != "build" || build.TicketID != "tr-0001" {
 				t.Fatal("wrong build", build)
 			}
-			report := writeResult(t, root, st, build, dir)
+			report := writeResult(t, root, st, build, reported)
 			if _, err = runner.ReportStage(root, st.RunID, "batch", "", report); err != nil {
 				t.Fatal(err)
 			}
 			change := func() {
 				t.Helper()
-				if tc.reason == "checkout" {
+				if strings.HasSuffix(tc.name, "-assume-unchanged") || strings.HasSuffix(tc.name, "-skip-worktree") {
+					gitTest(t, dir, "update-index", "--"+strings.SplitN(tc.name, "-", 3)[2], "tracked.txt")
+					testFile(t, filepath.Join(dir, "tracked.txt"), "hidden modification")
+					if got := gitTest(t, dir, "status", "--porcelain", "--", "tracked.txt"); got != "" {
+						t.Fatal("expected a hidden edit, got", got)
+					}
+				} else if tc.reason == "checkout" {
 					testFile(t, filepath.Join(dir, "changed.txt"), "unexpected change")
 				} else if tc.reason == "head" {
 					gitTest(t, dir, "commit", "-qm", "changed candidate", "--allow-empty")
@@ -767,7 +800,7 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 			if work.StepID != "runtime" || work.TicketID != build.TicketID {
 				t.Fatal("missing runtime assignment", work)
 			}
-			report = writeResult(t, root, st, work, dir)
+			report = writeResult(t, root, st, work, reported)
 			if strings.HasPrefix(tc.name, "before-runtime-") {
 				change()
 			}
@@ -782,7 +815,7 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 				t.Fatalf("control did not close: %v %s", err, st.LastMessage)
 			}
 			// Later tickets use a different pair. Revalidate the saved receipt
-			// against its linked checkout, independent of the next assignment.
+			// against its original checkout, independent of the next assignment.
 			t.Setenv("TRELLIS_SLICE_BASE", head)
 			t.Setenv("TRELLIS_SLICE_HEAD", strings.Repeat("a", 40))
 			change()
@@ -798,5 +831,49 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 				t.Fatalf("stale %s accepted on replay: %s", tc.reason, st.LastMessage)
 			}
 		})
+	}
+}
+
+func TestTier3NativeCheckoutAtPRReview(t *testing.T) {
+	t.Setenv("TRELLIS_SLICE_HEAD", "")
+	t.Setenv("TRELLIS_SLICE_BASE", strings.Repeat("1", 40))
+	root := seedRunnerWorkspace(t)
+	seedReviewTarget(t, root)
+	mock := &mockExecutor{reviewer: fixtureReviewer(t, "PASS")}
+	opts := runner.RunOptions{RepoDir: root, RunID: "pr-checkout", RecipePath: "tier-3-heavy", Mode: runner.ModeExec, Executor: mock}
+	st, err := runner.Start(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stage := range []string{"handoff_approval", "architecture_approval", "ticket:tr-0002"} {
+		if _, err = runner.Approve(root, opts.RunID, stage, "fixture", ""); err != nil {
+			t.Fatal(err)
+		}
+		if st, err = runner.Resume(opts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st.CurrentStageID != "expert_merge_gate" || mock.outputs != 1 {
+		t.Fatal("expected PR review pause", st.LastMessage)
+	}
+	file, _ := prHost(t, root)
+	gitTest(t, root, "commit", "--allow-empty", "-qm", "new revision while waiting")
+	opts.PRNumber = 42
+	calls := mock.gateCalls
+	for i := 0; i < 2; i++ {
+		n, e := runner.ComputeNextAction(root, opts.RunID)
+		if e != nil || n.Action != "inspect" || n.ResumeCommand != "" || n.ApproveCommand != "" {
+			t.Fatalf("stale PR action %+v %v", n, e)
+		}
+		st, err = runner.Resume(opts)
+		if err != nil || st.Status != runner.StatusWaitingHITL || st.CurrentStageID != "expert_merge_gate" || !strings.Contains(st.LastMessage, "head") || mock.gateCalls != calls || mock.outputs != 1 {
+			t.Fatalf("stale receipt advanced or repeated work %s %v", st.LastMessage, err)
+		}
+	}
+	if _, err = os.Stat(file + ".calls"); !os.IsNotExist(err) {
+		t.Fatal("queried GitHub despite stale evidence", err)
+	}
+	if _, err = runner.VerifyAuditChain(root, opts.RunID); err != nil {
+		t.Fatal(err)
 	}
 }

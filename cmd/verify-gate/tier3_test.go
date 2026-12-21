@@ -65,7 +65,7 @@ func TestTier3Native(t *testing.T) {
 	write("repo/internal/exports/change.go", "package exports\n")
 	git("add", ".")
 	git("commit", "-qm", "ticket")
-	check := func(base string, expected int) {
+	check := func(t *testing.T, base string, expected int) {
 		t.Helper()
 		tmp, err := os.CreateTemp(t.TempDir(), "receipts")
 		if err != nil {
@@ -100,23 +100,44 @@ func TestTier3Native(t *testing.T) {
 			t.Fatal("unexpected extra receipt", err)
 		}
 	}
-	check(base, 0)
+	check(t, base, 0)
+	for _, flag := range []string{"assume-unchanged", "skip-worktree"} {
+		t.Run(flag, func(t *testing.T) {
+			const path = "internal/exports/change.go"
+			git("update-index", "--"+flag, path)
+			write("repo/"+path, "package modified\n")
+			if status := git("status", "--porcelain"); status != "" {
+				t.Fatal("expected a hidden edit", status)
+			}
+			check(t, base, 2)
+			git("update-index", "--no-"+flag, path)
+			write("repo/"+path, "package exports\n")
+			check(t, base, 0)
+		})
+	}
+	t.Run("omitted-assignment", func(t *testing.T) {
+		visible := ticket
+		ticket = filepath.Join(root, "tickets", ".hidden.md")
+		writeTicket(t, ticket, "tr-test", []string{"DEC-001"}, " []")
+		check(t, base, 2)
+		ticket = visible
+	})
 	t.Setenv("TRELLIS_SLICE_HEAD", base)
-	check(base, 2)
+	check(t, base, 2)
 	t.Setenv("TRELLIS_SLICE_HEAD", "")
-	check("absent", 2)
-	check(git("rev-parse", "HEAD"), 2)
+	check(t, "absent", 2)
+	check(t, git("rev-parse", "HEAD"), 2)
 	writeTicket(t, ticket, "tr-test", []string{"DEC-001"}, " []")
-	check(base, 1)
+	check(t, base, 1)
 	writeTicket(t, ticket, "tr-test", []string{"DEC-001", "DEC-002"}, " []")
 	write("repo/outside.go", "package ignored")
 	git("add", ".")
 	git("commit", "-qm", "unexpected scope")
-	check(base, 1)
+	check(t, base, 1)
 	write("repo/docs/specs/HND-2026-0001.md", "changed")
-	check(base, 2)
+	check(t, base, 2)
 	git("commit", "-qam", "spec drift")
-	check(base, 2)
+	check(t, base, 2)
 }
 
 func readTier3File(t *testing.T, path string) []byte {

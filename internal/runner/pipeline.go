@@ -288,7 +288,7 @@ func validReceiptDigest(raw []byte, m map[string]any) bool {
 var commitID = regexp.MustCompile("^[0-9a-f]{40}$")
 
 // A later ticket can have entirely different ambient pins. Recheck the
-// immutable ticket and its own linked checkout, never the next assignment.
+// immutable ticket and the checkout used by the gate, never the next assignment.
 func (p *pipeline) checkReceiptInputs(r StepResult, m map[string]any) error {
 	details, _ := m["details"].(map[string]any)
 	switch str(m, "check") {
@@ -311,14 +311,16 @@ func (p *pipeline) checkReceiptInputs(r StepResult, m map[string]any) error {
 		if r.Worktree != p.item.Worktree {
 			return fmt.Errorf("changed receipt checkout")
 		}
-		if r.Worktree != "" {
-			head, err := reviewHead(r.Worktree)
-			if err != nil {
-				return fmt.Errorf("receipt checkout must remain clean")
-			}
-			if head != str(m, "commit_sha") {
-				return fmt.Errorf("receipt differs from checkout head")
-			}
+		dir := r.Worktree
+		if dir == "" {
+			dir = p.repo
+		}
+		head, err := gitdiff.CleanHead(dir, r.Worktree == "")
+		if err != nil {
+			return fmt.Errorf("receipt checkout must remain clean: %w", err)
+		}
+		if head != str(m, "commit_sha") {
+			return fmt.Errorf("receipt differs from assigned head of checkout")
 		}
 	}
 	return nil

@@ -6,11 +6,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/BrianJOC/software-factory/internal/gitdiff"
 	"github.com/BrianJOC/software-factory/internal/schema"
@@ -48,18 +46,12 @@ type council struct {
 }
 
 func reviewHead(repo string) (string, error) {
-	h := gitdiff.ResolveCommitSHA(repo, "HEAD")
-	if len(h) != 40 {
-		return "", fmt.Errorf("review requires a committed target")
-	}
-	out, err := exec.Command("git", "-C", repo, "status", "--porcelain=v1", "--untracked-files=all").Output()
+	h, err := gitdiff.CleanHead(repo, true)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("review requires a clean committed target: %w", err)
 	}
-	for _, line := range strings.Split(string(out), "\n") {
-		if line != "" && !strings.HasPrefix(line, "?? .trellis/runs/") {
-			return "", fmt.Errorf("review requires a clean committed target")
-		}
+	if !commitID.MatchString(h) {
+		return "", fmt.Errorf("review requires a committed target")
 	}
 	return h, nil
 }
