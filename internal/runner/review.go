@@ -46,7 +46,9 @@ type council struct {
 	state                 *ReviewState
 }
 
-func checkedCheckout(repo, worktree string) (gitdiff.Checkout, error) {
+// InspectCheckout checks a ticket worktree, falling back to the coordinator
+// when the assignment has no separate checkout.
+func InspectCheckout(repo, worktree string) (gitdiff.Checkout, error) {
 	if worktree != "" {
 		return gitdiff.CleanCheckout(worktree, nil)
 	}
@@ -57,7 +59,7 @@ func checkedCheckout(repo, worktree string) (gitdiff.Checkout, error) {
 }
 
 func reviewHead(repo string) (string, error) {
-	checkout, err := checkedCheckout(repo, "")
+	checkout, err := InspectCheckout(repo, "")
 	if err != nil {
 		return "", fmt.Errorf("review requires a clean committed target: %w", err)
 	}

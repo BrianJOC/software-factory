@@ -605,10 +605,15 @@ func nativeCheckoutFixture(root, checkout, id, fault string) string {
 			Digest  string            `json:"receipt_sha256"`
 		}{"1.0.0", "fixture-" + check, check, head, base, "VERIFIED", 0, map[string]string{}, ""}
 		if check == "provenance" {
-			top, _ := exec.Command("git", "-C", checkout, "rev-parse", "--show-toplevel").Output()
-			gitdir, _ := exec.Command("git", "-C", checkout, "rev-parse", "--absolute-git-dir").Output()
-			identity := hash([]byte(strings.TrimSuffix(string(top), "\n") + "\x00" + strings.TrimSuffix(string(gitdir), "\n")))
-			r.Details = map[string]string{"checkout_sha256": identity, "ticket_id": id, "spec_hash": hash([]byte("test")), "ticket_sha256": hash(ticket), "handoff_sha256": hash(handoff), "handoff_id": "HND-2026-0001"}
+			worktree := checkout
+			if root == checkout {
+				worktree = ""
+			}
+			verified, err := runner.InspectCheckout(root, worktree)
+			if err != nil {
+				panic(fmt.Sprintf("invalid native checkout fixture: %v", err))
+			}
+			r.Details = map[string]string{"checkout_sha256": verified.Identity, "ticket_id": id, "spec_hash": hash([]byte("test")), "ticket_sha256": hash(ticket), "handoff_sha256": hash(handoff), "handoff_id": "HND-2026-0001"}
 			if fault == "ticket_sha256" || fault == "handoff_sha256" || fault == "checkout_sha256" {
 				r.Details[fault] = hash(nil)
 			}
@@ -708,6 +713,9 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 		{"before-runtime-literal-single", "checkout"},
 		{"before-runtime-alias", "checkout"},
 		{"after-runtime-alias", "checkout"},
+		{"before-runtime-replacement", "checkout"},
+		{"after-runtime-replacement", "checkout"},
+		{"before-runtime-index-single", "checkout"},
 		{"after-runtime-skip-worktree-single", "checkout"},
 		{"after-runtime-submodule-single", "checkout"},
 		{"after-runtime-deinit-single", "checkout"},
@@ -836,7 +844,21 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 			}
 			change := func() {
 				t.Helper()
-				if strings.HasSuffix(tc.name, "-alias") {
+				if strings.HasSuffix(tc.name, "-replacement") {
+					admin := gitTest(t, dir, "rev-parse", "--absolute-git-dir")
+					gitTest(t, root, "worktree", "remove", dir)
+					gitTest(t, root, "worktree", "add", "-q", "--detach", dir, head)
+					if gitTest(t, dir, "rev-parse", "--absolute-git-dir") != admin || gitTest(t, dir, "status", "--porcelain") != "" {
+						t.Fatal("replacement must be clean at the original paths")
+					}
+				} else if strings.HasSuffix(tc.name, "-index") {
+					gitTest(t, dir, "update-index", "--assume-unchanged", "tracked.txt")
+					t.Setenv("GIT_INDEX_FILE", filepath.Join(t.TempDir(), "alternate"))
+					gitTest(t, dir, "read-tree", "HEAD")
+					if got := gitTest(t, dir, "ls-files", "-v", "tracked.txt"); got != "H tracked.txt" {
+						t.Fatal("expected an ordinary entry in the alternate index", got)
+					}
+				} else if strings.HasSuffix(tc.name, "-alias") {
 					other := filepath.Join(t.TempDir(), "other")
 					gitTest(t, root, "worktree", "add", "-q", "--detach", other, head)
 					if err := os.Remove(reported); err != nil {

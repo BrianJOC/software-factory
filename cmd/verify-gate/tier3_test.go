@@ -122,6 +122,17 @@ func TestTier3Native(t *testing.T) {
 			check(t, base, 0)
 		})
 	}
+	t.Run("alternate-index", func(t *testing.T) {
+		const path = "internal/exports/change.go"
+		git("update-index", "--skip-worktree", path)
+		t.Cleanup(func() { git("update-index", "--no-skip-worktree", path) })
+		t.Setenv("GIT_INDEX_FILE", filepath.Join(t.TempDir(), "alternate"))
+		git("read-tree", "HEAD")
+		if got := git("ls-files", "-v", path); got != "H "+path {
+			t.Fatal("expected alternate index to omit hidden flag", got)
+		}
+		check(t, base, 2)
+	})
 	t.Run("literal-pathspec", func(t *testing.T) {
 		t.Setenv("GIT_LITERAL_PATHSPECS", "1")
 		const path = "internal/exports/change.go"
