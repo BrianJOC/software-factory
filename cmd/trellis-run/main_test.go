@@ -703,6 +703,9 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 		{"after-runtime-deinit-single", "checkout"},
 		{"before-runtime-deinit-single", "checkout"},
 		{"before-runtime-switch-single", "worktree"},
+		{"custom-switch-single", ""},
+		{"before-runtime-parent-single", "checkout"},
+		{"after-runtime-parent-single", "checkout"},
 		{"exec-dirty-single", "checkout"},
 		{"exec-control-single", ""},
 		{"before-runtime-skip-worktree", "checkout"},
@@ -742,6 +745,15 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 			}
 			gitTest(t, dir, "commit", "-qm", "candidate", "--allow-empty")
 			head := gitTest(t, dir, "rev-parse", "HEAD")
+			if strings.HasSuffix(tc.name, "-parent") {
+				// The outer repository ignores this worktree and has the same HEAD.
+				outer := t.TempDir()
+				gitTest(t, outer, "clone", "-q", "--no-hardlinks", root, ".")
+				testFile(t, filepath.Join(outer, ".git/info/exclude"), "/inner\n")
+				root = filepath.Join(outer, "inner")
+				gitTest(t, outer, "worktree", "add", "-q", "--detach", root, head)
+				dir = root
+			}
 			t.Setenv("TRELLIS_SLICE_BASE", base)
 			t.Setenv("TRELLIS_SLICE_HEAD", head)
 			if tc.name == "same-revision" {
@@ -755,10 +767,13 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 				// The default branch name must resolve to a commit ID in the receipt.
 				t.Setenv("TRELLIS_SLICE_BASE", "")
 			}
-			if tc.name == "substitute-all" {
+			if tc.name == "substitute-all" || tc.name == "custom-switch" {
 				_, e.stream, _ = (&mockExecutor{}).RunGate(dir, "verify-gate diff-integrity")
 			}
 			command := "verify-gate tier3 --ticket $" + "{slice.path} --handoff .trellis/handoffs/handoff.yaml"
+			if tc.name == "custom-switch" {
+				command = "echo custom-producer"
+			}
 			steps := strings.Replace(interactiveSteps(0), "echo executed >> marker && exit 0", command, 1)
 			steps += "        required_gates: [\"G1_provenance\", \"G2_test_integrity\", \"G4_contract_check\", \"G5_blast_radius\"]\n" +
 				"      - id: runtime\n        kind: agent_skill\n        skill: verify-runtime\n        role: runtime_verifier\n        required_gates: [\"G3_behavioral_evidence\"]\n"
@@ -805,7 +820,15 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 			}
 			change := func() {
 				t.Helper()
-				if strings.HasSuffix(tc.name, "-deinit") {
+				if strings.HasSuffix(tc.name, "-parent") {
+					if err := os.Rename(filepath.Join(dir, ".git"), filepath.Join(t.TempDir(), "saved-marker")); err != nil {
+						t.Fatal(err)
+					}
+					testFile(t, filepath.Join(dir, "tracked.txt"), "changed")
+					if gitTest(t, dir, "rev-parse", "HEAD") != head || gitTest(t, dir, "status", "--porcelain") != "" {
+						t.Fatal("expected clean enclosing repository at the same commit")
+					}
+				} else if strings.HasSuffix(tc.name, "-deinit") {
 					gitTest(t, dir, "submodule", "deinit", "--", "sub")
 					if got := gitTest(t, dir, "status", "--porcelain", "--ignore-submodules=none", "--", "sub"); got != "" {
 						t.Fatal("expected deinitialized submodule to look clean", got)
@@ -857,7 +880,7 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 			if work.StepID != "runtime" || work.TicketID != build.TicketID {
 				t.Fatal("missing runtime assignment", work)
 			}
-			if tc.name == "before-runtime-switch" {
+			if tc.name == "before-runtime-switch" || tc.name == "custom-switch" {
 				reported = filepath.Join(t.TempDir(), "later")
 				gitTest(t, root, "worktree", "add", "-q", "--detach", reported, head)
 			}
@@ -884,7 +907,7 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 			if err != nil || st.Status != "WAITING_HITL" || e.gateCalls != 1 {
 				t.Fatalf("replay: %v %s calls=%d", err, st.LastMessage, e.gateCalls)
 			}
-			if tc.name == "control" {
+			if tc.name == "control" || tc.name == "custom-switch" {
 				if st.Frontiers["batch"].PendingTicket != "tr-0002" {
 					t.Fatal("valid closure blocked", st.LastMessage)
 				}

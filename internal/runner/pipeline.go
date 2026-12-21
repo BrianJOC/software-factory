@@ -556,13 +556,6 @@ func (p *pipeline) accept(r StepResult, ref Artifact, reason error) error {
 	return p.checkpoint("TICKET_STEP", detail)
 }
 
-// Once provenance is recorded, even an empty worktree pins a checkout.
-func (p *pipeline) hasProvenance() bool {
-	return slices.ContainsFunc(p.steps[:p.item.Step], func(step map[string]any) bool {
-		return str(step, "kind") == "deterministic_gate" && slices.Contains(stringsOf(step["required_gates"]), "G1_provenance")
-	})
-}
-
 func (p *pipeline) drive(executeGates bool) error {
 	it := p.item
 	if err := p.validateProgress(); err != nil {
@@ -598,7 +591,7 @@ func (p *pipeline) drive(executeGates bool) error {
 		err := p.execute(&r)
 		// The executor may have changed the checkout while producing its result.
 		// Recheck earlier proof before recording success or closing the ticket.
-		if err == nil && r.Status == "VERIFIED" && p.hasProvenance() {
+		if err == nil && r.Status == "VERIFIED" && it.Step > 0 {
 			err = p.validateProgress()
 		}
 		if err != nil {
@@ -882,13 +875,21 @@ func reportTicket(repo string, st *PhaseState, stage map[string]any, report Step
 		return *st, err
 	}
 	if r.Worktree != "" {
-		if it.Worktree != r.Worktree && (it.Worktree != "" || p.hasProvenance()) {
+		if it.Worktree != "" && it.Worktree != r.Worktree {
 			return *st, fmt.Errorf("worktree changed during attempt")
 		}
-		if err := checkWorktree(repo, r.Worktree); err != nil {
-			return *st, err
+		if it.Worktree == "" {
+			// Validate the proposed assignment against the saved receipts before
+			// accepting it. Only native provenance binds an empty worktree.
+			proposed := *it
+			proposed.Worktree = r.Worktree
+			probe := *p
+			probe.item = &proposed
+			if err := probe.validateProgress(); err != nil {
+				return *st, fmt.Errorf("invalid reported worktree: %w", err)
+			}
+			it.Worktree = r.Worktree
 		}
-		it.Worktree = r.Worktree
 	}
 	if err := p.accept(r, Artifact{want.path(), digest(b)}, nil); err != nil {
 		return failRun(repo, st, st.CurrentStageID, err.Error())

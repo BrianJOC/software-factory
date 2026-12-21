@@ -12,14 +12,24 @@ import (
 // allowUntracked requires every non-ignored file to be tracked. Paths passed
 // to the callback are slash-separated and relative to the repository root.
 func CleanHead(repo string, allowUntracked func(string) bool) (string, error) {
-	head := ResolveCommitSHA(repo, "HEAD^{commit}")
-	if head == "" {
-		return "", fmt.Errorf("missing checkout head")
-	}
 	git := func(args ...string) ([]byte, error) {
 		cmd := exec.Command("git", append([]string{"--no-optional-locks", "-c", "core.fsmonitor=false"}, args...)...)
 		cmd.Dir = repo
 		return cmd.Output()
+	}
+	// Git searches parent directories if a checkout loses its .git marker.
+	// An empty prefix means this directory is the physical worktree root.
+	rootHead := func() (string, error) {
+		out, err := git("rev-parse", "--show-prefix", "--verify", "HEAD^{commit}")
+		prefix, revision, ok := bytes.Cut(out, []byte{'\n'})
+		if err != nil || !ok || len(prefix) != 0 || len(bytes.TrimSpace(revision)) == 0 {
+			return "", fmt.Errorf("expected a committed checkout at the assigned root")
+		}
+		return string(bytes.TrimSpace(revision)), nil
+	}
+	head, err := rootHead()
+	if err != nil {
+		return "", err
 	}
 	// Check each index separately. Recursive ls-files would omit the flags
 	// on the gitlinks themselves when it expands a submodule.
@@ -57,7 +67,7 @@ func CleanHead(repo string, allowUntracked func(string) bool) (string, error) {
 		}
 		status = rest
 	}
-	if ResolveCommitSHA(repo, "HEAD^{commit}") != head {
+	if current, err := rootHead(); err != nil || current != head {
 		return "", fmt.Errorf("checkout head changed during verification")
 	}
 	return head, nil
