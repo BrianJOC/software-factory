@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"hash"
@@ -61,6 +62,8 @@ func runWithDiagnostics(cmd *exec.Cmd, kind string) (int, []byte, *stderrDigest)
 			status = "could not start"
 		}
 		stderr.report(kind, status)
+		// Keep existing failure digests stable. Successful stdout is evidence.
+		out = bytes.TrimSpace(out)
 	}
 	return code, out, stderr
 }

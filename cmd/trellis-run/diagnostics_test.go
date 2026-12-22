@@ -20,6 +20,9 @@ func TestRunnerPrivateDiagnostics(t *testing.T) {
 	const marker = "synthetic-private-marker"
 	const message = "fixture unavailable, token=" + marker
 	const receipt = `{"status": "VERIFIED", "gate_id":"proof"}`
+	const framed = "  \t" + receipt + "  \r\n"
+	const extra = "  " + `{"gate_id":"extra","status":"VERIFIED"}` + "\t\n"
+	const skill = "  " + `{"gate_id":"proof","status":"VERIFIED","run_id":"garden","stage_id":"batch","ticket_id":"` + ticketA + `","step_id":"build","attempt":1}` + " \n"
 	const chatter = "echo '" + message + "' >&2\n"
 	const proof = "printf '%s' '" + receipt + "'"
 	const backendError = `echo '{"error":"` + marker + `"}'`
@@ -37,6 +40,10 @@ func TestRunnerPrivateDiagnostics(t *testing.T) {
 		{"valid-envelope", "skill", chatter + "echo '{}'", 0, 0, "COMPLETED", "VERIFIED"},
 		{"stderr-only-receipt", "gate", proof + " >&2", 0, 0, "WAITING_HITL", "INCONCLUSIVE"},
 		{"stdout-receipt", "gate", chatter + proof, 0, 0, "COMPLETED", "VERIFIED"},
+		{"framed-gate", "gate", chatter + "printf '%s' '" + framed + "'", 0, 0, "COMPLETED", "VERIFIED"},
+		{"framed-skill", "skill", chatter + "printf '%s' '" + skill + "'", 0, 0, "COMPLETED", "VERIFIED"},
+		{"receipt-stream", "gate", chatter + "printf '%s' '" + framed + extra + "'", 0, 0, "COMPLETED", "VERIFIED"},
+		{"malformed-tail", "gate", chatter + "printf '%s' '" + framed + marker + "'", 0, 0, "WAITING_HITL", "INCONCLUSIVE"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := gardenCLI{t, t.TempDir()}
@@ -48,6 +55,12 @@ func TestRunnerPrivateDiagnostics(t *testing.T) {
 				g.file(".trellis/model-routing.yaml", "roles:\n  slice_implementer_fast:\n    backend: cursor-cli\n")
 				steps = interactiveSteps(0)
 				step, binary = "build", "cursor-agent"
+			}
+			if tc.name == "framed-skill" {
+				steps = strings.Replace(steps, "kind: agent_skill", "kind: agent_skill\n        required_gates: [\"proof\"]", 1)
+			}
+			if tc.name == "receipt-stream" {
+				steps = strings.Replace(steps, `["proof"]`, `["proof", "extra"]`, 1)
 			}
 			g.file("study.yaml", probeHeader+steps)
 			dir := t.TempDir()
@@ -79,7 +92,23 @@ func TestRunnerPrivateDiagnostics(t *testing.T) {
 			if json.Unmarshal([]byte(g.readFile(path)), &result) != nil || result.Exit == nil || *result.Exit != tc.stepExit || result.Status != tc.result {
 				t.Fatal("wrong child exit or step result", result.Status)
 			}
-			if tc.result == "VERIFIED" && tc.kind == "gate" {
+			if tc.name == "framed-gate" {
+				if g.readFile(path+".proof.receipt") != framed {
+					t.Fatal("gate stdout framing changed")
+				}
+			} else if tc.name == "framed-skill" {
+				if g.readFile(path+".proof.receipt") != skill {
+					t.Fatal("skill stdout framing changed")
+				}
+			} else if tc.name == "receipt-stream" {
+				if g.readFile(path+".proof.receipt") != framed || g.readFile(path+".extra.receipt") != extra {
+					t.Fatal("gate receipt stream changed")
+				}
+			} else if tc.name == "malformed-tail" {
+				if result.OutputSHA == "" {
+					t.Fatal("missing digest for malformed stdout")
+				}
+			} else if tc.result == "VERIFIED" && tc.kind == "gate" {
 				if g.readFile(path+".proof.receipt") != receipt {
 					t.Fatal("stdout receipt changed")
 				}

@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 )
 
 // RoleConfig mirrors a role entry from .trellis/model-routing.yaml.
@@ -149,14 +148,14 @@ func (OSExecutor) RunSkill(req DispatchRequest, spec CommandSpec) (int, string, 
 			return 1, string(out), fmt.Errorf("backend %s reported error in JSON envelope", spec.Binary)
 		}
 	}
-	return exitCode, strings.TrimSpace(string(out)), nil
+	return exitCode, string(out), nil
 }
 
 func (OSExecutor) RunGate(repoDir, command string) (int, string, error) {
 	cmd := exec.Command("sh", "-c", command)
 	cmd.Dir = repoDir
 	exitCode, out, _ := runWithDiagnostics(cmd, "gate")
-	return exitCode, strings.TrimSpace(string(out)), nil
+	return exitCode, string(out), nil
 }
 
 func (OSExecutor) RunSafeOutput(repoDir, stageID, sopsEnvFile string) (int, string, error) {
