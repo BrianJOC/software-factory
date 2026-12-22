@@ -157,3 +157,17 @@ func TestGardenPlanningMembers(t *testing.T) {
 		})
 	}
 }
+
+func TestGardenPlanningFlatMembers(t *testing.T) {
+	installTools(t)
+	g := freshGarden(t)
+	g.file(ticketRel, strings.Replace(gardenTicket, "dependencies: []", "dependencies:\n  - target_id: tr-other1\n    type: blocks", 1))
+	other := strings.ReplaceAll(gardenTicket, "tr-demo01", "tr-other1")
+	for _, name := range []string{".draft.md", "scratch.txt"} {
+		p := ".trellis/tickets/" + name
+		g.file(p, other)
+		g.cmd(2, "verify-gate", "decision-coverage", "--handoff", handRel, "--tickets", ticketRel+","+p)
+	}
+	g.file(".trellis/tickets/tr-other1.md", other)
+	g.cmd(0, "verify-gate", "decision-coverage", "--handoff", handRel, "--tickets", ticketRel+",.trellis/tickets/tr-other1.md")
+}

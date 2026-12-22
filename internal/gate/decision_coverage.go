@@ -70,10 +70,11 @@ func checkActiveMembership(handoff, id string, inputs, files []string) error {
 		if err != nil {
 			return err
 		}
-		if active == root {
+		selected, err := os.Stat(active)
+		// An external handoff may have no sibling ticket directory.
+		if active == root && os.IsNotExist(err) {
 			continue
 		}
-		selected, err := os.Stat(active)
 		if err != nil {
 			return err
 		}
