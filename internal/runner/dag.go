@@ -347,8 +347,15 @@ func checkPriorSteps(repo string, st *PhaseState, rec parsedRecipe) error {
 			}
 		}
 	}
-	if st.CurrentStageID == "expert_merge_gate" || st.PullRequest != nil || st.FeedbackHead != "" || st.FeedbackBase != "" {
-		if err := checkPRHistory(repo, st); err != nil {
+	var reviewStage string
+	if st.CurrentStageIndex < len(rec.Stages) {
+		stage := rec.Stages[st.CurrentStageIndex]
+		if str(stage, "kind") == "pull_request_review" {
+			reviewStage = str(stage, "id")
+		}
+	}
+	if reviewStage != "" || st.PullRequest != nil || st.FeedbackHead != "" || st.FeedbackBase != "" {
+		if err := checkPRHistory(repo, st, reviewStage); err != nil {
 			return err
 		}
 	}

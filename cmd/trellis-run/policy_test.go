@@ -235,3 +235,65 @@ func TestGardenPolicyApprovalHistory(t *testing.T) {
 	g.checkPR(file, clean, true)
 	g.cli("verify-audit")
 }
+
+func TestGardenPolicyRenamedStage(t *testing.T) {
+	installTools(t)
+	const stage = "release_review"
+	g := freshGarden(t, "schema_version: \"1.0.0\"\nmaturity: maintained\nreview_policy:\n"+soloPolicy)
+	recipe, err := os.ReadFile("../../.trellis/recipes/tier-3-heavy.recipe.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const renamed = ".trellis/tmp/renamed.yaml"
+	g.file(renamed, strings.ReplaceAll(string(recipe), "expert_merge_gate", stage))
+	g.build(renamed)
+	g.work("verify_live_runtime")
+	g.passCouncil()
+	g.stage(stage)
+	file, data := prHost(t, g.root)
+	head := gitTest(t, g.root, "rev-parse", "HEAD")
+	base := gitTest(t, g.root, "rev-parse", "origin/main")
+	data = strings.Replace(data, `"baseRefOid":"`+head, `"baseRefOid":"`+base, 1)
+	testFile(t, file, reviewers(data))
+	g.cli("resume", "--pr", "42")
+	g.stage(stage)
+	const dir = ".trellis/runs/garden/"
+	const state = dir + "phase-state.json"
+	const audit = dir + "audit.jsonl"
+	read := func(path string) string {
+		data, err := os.ReadFile(filepath.Join(g.root, path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	before := read(audit)
+	g.cli("approve", "--stage", stage, "--approver", "alice", "--commit", head)
+	approved, recorded := read(state), read(audit)
+	for _, bad := range []string{"no-event", "wrong-time"} {
+		if bad == "no-event" {
+			g.file(audit, before)
+		} else {
+			checkpoint := g.state()
+			sign := checkpoint.Approvals[stage]
+			sign.ApprovedAt = "2001-01-01T00:00:00Z"
+			checkpoint.Approvals[stage] = sign
+			b, err := json.Marshal(checkpoint)
+			if err != nil {
+				t.Fatal(err)
+			}
+			g.file(state, string(b))
+		}
+		g.cli("resume", "--pr", "42")
+		if g.state().Status != "WAITING_HITL" || g.next().Action != "inspect" {
+			t.Errorf("%s allowed a conflicting %s decision", bad, stage)
+		}
+		g.file(audit, recorded)
+		g.file(state, approved)
+	}
+	g.cli("resume", "--pr", "42")
+	if g.state().Status != "COMPLETED" {
+		t.Fatal(g.state().LastMessage)
+	}
+	g.cli("verify-audit")
+}

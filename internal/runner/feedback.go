@@ -108,7 +108,7 @@ func (p *pipeline) checkFeedbackScope(head string, paths []string) error {
 
 // The phase checkpoint and the audit record must describe the same PR and
 // sequence of updates. Never infer a new publication from an incomplete link.
-func checkPRHistory(repo string, st *PhaseState) error {
+func checkPRHistory(repo string, st *PhaseState, reviewStage string) error {
 	entries, err := verifiedAudit(repo, st.RunID)
 	if err != nil {
 		return err
@@ -119,7 +119,7 @@ func checkPRHistory(repo string, st *PhaseState) error {
 	for _, e := range entries {
 		switch e.Event {
 		case "STAGE_APPROVED":
-			if e.StageID == st.CurrentStageID && linked != "" {
+			if e.StageID == reviewStage && linked != "" {
 				signed = e.Detail
 			}
 		case "PR_LINKED":
@@ -148,9 +148,9 @@ func checkPRHistory(repo string, st *PhaseState) error {
 	if (ref == nil) != (linked == "") || ref != nil && ref.Head != current {
 		return conflict
 	}
-	if st.CurrentStageID == "expert_merge_gate" {
-		if sign, ok := st.Approvals[st.CurrentStageID]; ok {
-			if st.Solo != nil || sign.StageID != st.CurrentStageID || sign.ApprovedAt == "" || !commitID.MatchString(sign.BaseSHA) || sign.CommitSHA != current || sign.auditDetail() != signed {
+	if reviewStage != "" {
+		if sign, ok := st.Approvals[reviewStage]; ok {
+			if st.Solo != nil || sign.StageID != reviewStage || sign.ApprovedAt == "" || !commitID.MatchString(sign.BaseSHA) || sign.CommitSHA != current || sign.auditDetail() != signed {
 				return fmt.Errorf("owner approval conflicts with the recorded PR decision")
 			}
 		}
