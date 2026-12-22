@@ -226,7 +226,8 @@ func (p *pipeline) command(step map[string]any) (string, error) {
 			path := p.ticket.Path
 			if token == ticketInput {
 				info, err := os.Lstat(path)
-				if err != nil || !info.Mode().IsRegular() || filepath.Dir(path) != filepath.Join(p.repo, ".trellis", "tickets") {
+				dir, dirErr := activeTicketDir(p.repo, p.ticket.Handoff)
+				if err != nil || !info.Mode().IsRegular() || dirErr != nil || filepath.Dir(path) != dir {
 					return "", fmt.Errorf("invalid ticket input")
 				}
 			} else {

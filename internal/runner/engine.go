@@ -860,7 +860,7 @@ func fastForwardPreExistingStages(repoDir string, rec parsedRecipe, st *PhaseSta
 	}
 
 	if advanced {
-		if st.RecipeID == "tier-3-heavy" && st.CurrentStageID == "handoff_approval" && st.CurrentStageIndex+1 < len(rec.Stages) {
+		if (st.RecipeID == "tier-3-heavy" || st.RecipeID == "infra-change") && st.CurrentStageID == "handoff_approval" && st.CurrentStageIndex+1 < len(rec.Stages) {
 			next := rec.Stages[st.CurrentStageIndex+1]
 			if str(next, "kind") == "agent_skill" && str(next, "id") == "spec_and_adr" && str(next, "skill") == "draft-spec" {
 				st.PreparedSpec = preparedSpec(repoDir, handoffMap)

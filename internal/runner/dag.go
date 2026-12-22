@@ -227,20 +227,40 @@ func checkBlockingCycles(nodes map[string]TicketNode) error {
 
 func planDigest(v any) string { b, _ := json.Marshal(v); return digest(b) }
 
+func activeTicketDir(repo, id string) (string, error) {
+	root := filepath.Join(repo, ".trellis", "tickets")
+	if !safeID(id) {
+		return root, nil
+	}
+	dir := filepath.Join(root, id)
+	info, err := os.Lstat(dir)
+	if os.IsNotExist(err) {
+		return root, nil
+	}
+	if err != nil || !info.IsDir() {
+		return "", fmt.Errorf("invalid ticket directory for %s", id)
+	}
+	return dir, nil
+}
+
 func currentPlan(repo string) (map[string]TicketNode, error) {
-	nodes, err := readPlan(filepath.Join(repo, ".trellis", "tickets"))
+	h, _, err := loadLatestHandoff(repo)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	dir, err := activeTicketDir(repo, str(h, "handoff_id"))
+	if err != nil {
+		return nil, err
+	}
+	nodes, err := readPlan(dir)
 	if err != nil {
 		return nil, err
 	}
 	if len(nodes) == 0 {
 		return nil, fmt.Errorf("empty ticket plan")
 	}
-	h, _, err := loadLatestHandoff(repo)
-	if os.IsNotExist(err) {
+	if h == nil {
 		return nodes, nil
-	}
-	if err != nil {
-		return nil, err
 	}
 	spec, _ := h["specification"].(map[string]any)
 	for id, tk := range nodes {

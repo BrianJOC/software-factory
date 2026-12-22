@@ -41,7 +41,10 @@ func (v Tier3Inputs) provenance(base, head string) (map[string]string, error) {
 		return nil, fmt.Errorf("need a distinct ancestor base and committed HEAD")
 	}
 	checkout, err := gitdiff.CleanCheckout(v.Repo, nil)
-	if err != nil || checkout.Head != head || v.ExpectedHead != "" && v.ExpectedHead != head {
+	if err != nil {
+		return nil, fmt.Errorf("checkout verification: %w", err)
+	}
+	if checkout.Head != head || v.ExpectedHead != "" && v.ExpectedHead != head {
 		return nil, fmt.Errorf("expected a clean checkout at the assigned commit")
 	}
 	h, err := loadHandoffMap(v.Handoff, v.Schemas)
@@ -196,6 +199,13 @@ func CheckTier3(v Tier3Inputs) []Receipt {
 	if err != nil {
 		return stop("contract-check", err)
 	}
+	selected, e := scopedTickets(parent, details["handoff_id"])
+	if e != nil {
+		return stop("contract-check", e)
+	}
+	if selected != filepath.Clean(parent) {
+		return stop("contract-check", fmt.Errorf("assigned ticket outside active handoff directory"))
+	}
 	files, err := expandTicketInputs([]string{parent})
 	if err != nil {
 		return stop("contract-check", err)
@@ -245,7 +255,10 @@ func CheckTier3(v Tier3Inputs) []Receipt {
 	td, e1 := fileDigest(v.Ticket)
 	hd, e2 := fileDigest(v.Handoff)
 	checkout, checkoutErr := gitdiff.CleanCheckout(v.Repo, nil)
-	if e1 != nil || e2 != nil || td != details["ticket_sha256"] || hd != details["handoff_sha256"] || checkoutErr != nil || checkout.Head != head || checkout.Identity != details["checkout_sha256"] {
+	if checkoutErr != nil {
+		return stop("provenance", fmt.Errorf("checkout verification: %w", checkoutErr))
+	}
+	if e1 != nil || e2 != nil || td != details["ticket_sha256"] || hd != details["handoff_sha256"] || checkout.Head != head || checkout.Identity != details["checkout_sha256"] {
 		return stop("provenance", fmt.Errorf("inputs changed during verification"))
 	}
 	return []Receipt{g1, g2, g4, g5}

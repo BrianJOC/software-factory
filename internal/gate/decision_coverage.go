@@ -27,6 +27,27 @@ var hardBlockingEdgeTypes = map[string]bool{
 	"parent-child":       true,
 }
 
+// A handoff directory isolates prior runs. Never silently fall back when
+// the selected directory is invalid, empty or contains a stale member.
+func scopedTickets(root, id string) (string, error) {
+	root = filepath.Clean(root)
+	if filepath.Base(root) != "tickets" || id == "" {
+		return root, nil
+	}
+	if !filepath.IsLocal(id) || filepath.Base(id) != id || id == "." {
+		return "", fmt.Errorf("invalid handoff ID")
+	}
+	dir := filepath.Join(root, id)
+	info, err := os.Lstat(dir)
+	if os.IsNotExist(err) {
+		return root, nil
+	}
+	if err != nil || !info.IsDir() {
+		return "", fmt.Errorf("invalid ticket directory for %s", id)
+	}
+	return dir, nil
+}
+
 // CheckDecisionCoverage proves 100% of active DEC-xxx entries in handoffPath appear in ticketPaths
 // and verifies there are no blocking dependency cycles.
 func CheckDecisionCoverage(handoffPath string, ticketInputs []string, schemaDir, headSHA string) Receipt {
@@ -56,6 +77,16 @@ func CheckDecisionCoverage(handoffPath string, ticketInputs []string, schemaDir,
 		}
 	}
 
+	spec, _ := handoffMap["specification"].(map[string]any)
+	if len(ticketInputs) == 1 {
+		path, e := scopedTickets(ticketInputs[0], handoffID)
+		if e != nil {
+			return inconclusiveReceipt("decision-coverage", "", headSHA, e.Error())
+		}
+		if path != filepath.Clean(ticketInputs[0]) {
+			ticketInputs = []string{path}
+		}
+	}
 	ticketFiles, err := expandTicketInputs(ticketInputs)
 	if err != nil {
 		return inconclusiveReceipt("decision-coverage", "", headSHA, err.Error())
@@ -83,6 +114,9 @@ func CheckDecisionCoverage(handoffPath string, ticketInputs []string, schemaDir,
 			return inconclusiveReceipt("decision-coverage", "", headSHA, err.Error())
 		}
 		tid, _ := tm["id"].(string)
+		if ticketIDs[tid] || tm["parent_handoff_id"] != handoffID || tm["spec_hash"] != spec["spec_hash"] {
+			return inconclusiveReceipt("decision-coverage", "", headSHA, "duplicate or stale ticket "+tid)
+		}
 		ticketIDs[tid] = true
 		checkedIDs = append(checkedIDs, tid)
 
@@ -200,6 +234,9 @@ func expandTicketInputs(inputs []string) ([]string, error) {
 			}
 			ext := strings.ToLower(filepath.Ext(e.Name()))
 			if ext == ".md" || ext == ".json" {
+				if e.Type()&os.ModeSymlink != 0 {
+					return nil, fmt.Errorf("symlink in ticket directory %s", in)
+				}
 				files = append(files, filepath.Join(in, e.Name()))
 			}
 		}

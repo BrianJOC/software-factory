@@ -38,6 +38,17 @@ func CleanCheckout(repo string, allowUntracked func(string) bool) (Checkout, err
 	revision := func() (Checkout, error) {
 		out, err := git("rev-parse", "--show-prefix", "--show-toplevel", "--absolute-git-dir", "--verify", "HEAD^{commit}")
 		parts := bytes.Split(bytes.TrimSuffix(out, []byte{'\n'}), []byte{'\n'})
+		// Paths can themselves contain newlines. Read ambiguous fields separately.
+		if err == nil && len(parts) > 4 {
+			parts = nil
+			for _, arg := range []string{"--show-prefix", "--show-toplevel", "--absolute-git-dir", "HEAD^{commit}"} {
+				line, e := git("rev-parse", arg)
+				if e != nil {
+					return Checkout{}, e
+				}
+				parts = append(parts, bytes.TrimSuffix(line, []byte{'\n'}))
+			}
+		}
 		if err != nil || len(parts) != 4 || len(parts[0]) != 0 || len(parts[1]) == 0 || len(parts[2]) == 0 || len(parts[3]) == 0 {
 			return Checkout{}, fmt.Errorf("expected a committed checkout at the assigned root")
 		}
