@@ -188,6 +188,11 @@ func CheckTier3(v Tier3Inputs) []Receipt {
 			return stop("contract-check", fmt.Errorf("%s validation unavailable", name))
 		}
 	}
+	// Retain the assignment path for scope discovery. Expanding only its
+	// resolved parent would lose the active root on a directory redirect.
+	if err := checkActiveMembership(v.Handoff, details["handoff_id"], []string{v.Ticket}, []string{v.Ticket}, true); err != nil {
+		return stop("contract-check", err)
+	}
 	// Resolve the parent before cleaning it. A symlink followed by ".." can
 	// otherwise select a different directory from the one read for provenance.
 	parent, name := filepath.Split(v.Ticket)

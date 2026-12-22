@@ -217,3 +217,31 @@ func TestGardenPlanningWorkingDirectory(t *testing.T) {
 		})
 	}
 }
+
+func TestGardenPlanningRedirectedRoot(t *testing.T) {
+	installTools(t)
+	for _, kind := range []string{"tier3", "decision-coverage"} {
+		t.Run(kind, func(t *testing.T) {
+			g := freshGarden(t)
+			const handoff = ".trellis/tmp/handoff.yaml"
+			g.file(handoff, gardenHandoff)
+			g.file(handDir+"tr-demo01.md", strings.Replace(gardenTicket, "dependencies: []", "dependencies:\n  - target_id: tr-other1\n    type: blocks", 1))
+			external := t.TempDir()
+			member := "tr-demo01.md"
+			if kind == "decision-coverage" {
+				external = filepath.Join(external, "tickets")
+				member = "HND-2026-0042/tr-demo01.md"
+			}
+			testFile(t, filepath.Join(external, member), gardenTicket)
+			link := handDir + "archive"
+			if err := os.Symlink(external, filepath.Join(g.root, link)); err != nil {
+				t.Fatal(err)
+			}
+			if kind == "tier3" {
+				g.cmd(2, "verify-gate", kind, "--handoff", handoff, "--ticket", link+"/"+member)
+			} else {
+				g.cmd(2, "verify-gate", kind, "--handoff", handoff, "--tickets", link)
+			}
+		})
+	}
+}

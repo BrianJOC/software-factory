@@ -61,7 +61,7 @@ func ticketLocation(path string) (string, error) {
 
 // A standalone handoff can live outside .trellis. Discover any selected
 // ticket set from both the handoff location and the supplied ticket paths.
-func checkActiveMembership(handoff, id string, inputs, files []string) error {
+func checkActiveMembership(handoff, id string, inputs, files []string, assignment bool) error {
 	roots := map[string]bool{}
 	abs, err := filepath.Abs(handoff)
 	if err != nil {
@@ -96,6 +96,12 @@ func checkActiveMembership(handoff, id string, inputs, files []string) error {
 		active, err := scopedTickets(root, id)
 		if err != nil {
 			return err
+		}
+		// A legacy Tier 3 assignment outside .trellis may deliberately
+		// traverse a symlink to its physical sibling set. Coverage checks
+		// that set separately. Never relax a scoped or managed directory.
+		if assignment && active == root && filepath.Base(filepath.Dir(root)) != ".trellis" {
+			continue
 		}
 		selected, err := os.Stat(active)
 		// An external handoff may have no sibling ticket directory.
@@ -162,6 +168,7 @@ func CheckDecisionCoverage(handoffPath string, ticketInputs []string, schemaDir,
 	}
 
 	spec, _ := handoffMap["specification"].(map[string]any)
+	originalInputs := ticketInputs
 	if len(ticketInputs) == 1 {
 		location, e := ticketLocation(ticketInputs[0])
 		if e != nil {
@@ -179,7 +186,7 @@ func CheckDecisionCoverage(handoffPath string, ticketInputs []string, schemaDir,
 	if err != nil {
 		return inconclusiveReceipt("decision-coverage", "", headSHA, err.Error())
 	}
-	if err := checkActiveMembership(handoffPath, handoffID, ticketInputs, ticketFiles); err != nil {
+	if err := checkActiveMembership(handoffPath, handoffID, originalInputs, ticketFiles, false); err != nil {
 		return inconclusiveReceipt("decision-coverage", "", headSHA, err.Error())
 	}
 	if len(ticketFiles) == 0 {
