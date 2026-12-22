@@ -115,9 +115,13 @@ func checkPRHistory(repo string, st *PhaseState) error {
 	}
 	ref := st.PullRequest
 	conflict := fmt.Errorf("linked PR or feedback range differs from audit history")
-	var linked, prior, current string
+	var linked, prior, current, signed string
 	for _, e := range entries {
 		switch e.Event {
+		case "STAGE_APPROVED":
+			if e.StageID == st.CurrentStageID && linked != "" {
+				signed = e.Detail
+			}
 		case "PR_LINKED":
 			if ref == nil || linked != "" || ref.Number <= 0 || ref.Base == "" || ref.Repository == "" {
 				return conflict
@@ -138,10 +142,18 @@ func checkPRHistory(repo string, st *PhaseState) error {
 				return conflict
 			}
 			prior, current = current, next
+			signed = ""
 		}
 	}
 	if (ref == nil) != (linked == "") || ref != nil && ref.Head != current {
 		return conflict
+	}
+	if st.CurrentStageID == "expert_merge_gate" {
+		if sign, ok := st.Approvals[st.CurrentStageID]; ok {
+			if st.Solo != nil || sign.StageID != st.CurrentStageID || sign.ApprovedAt == "" || !commitID.MatchString(sign.BaseSHA) || sign.CommitSHA != current || sign.auditDetail() != signed {
+				return fmt.Errorf("owner approval conflicts with the recorded PR decision")
+			}
+		}
 	}
 	if prior == "" {
 		current = ""

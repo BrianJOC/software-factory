@@ -129,7 +129,7 @@ func (rule reviewPolicy) evaluate(st *PhaseState, p githubPullRequest, approved 
 	switch rule.mode {
 	case "solo":
 		sign := st.Approvals[st.CurrentStageID]
-		if sign.CommitSHA == p.HeadRefOID && sign.BaseSHA == p.BaseRefOID && strings.EqualFold(sign.Approver, rule.owner) {
+		if sign.StageID == st.CurrentStageID && sign.ApprovedAt != "" && sign.CommitSHA == p.HeadRefOID && sign.BaseSHA == p.BaseRefOID && strings.EqualFold(sign.Approver, rule.owner) {
 			return "owner=" + rule.owner, nil
 		}
 		delete(st.Approvals, st.CurrentStageID)

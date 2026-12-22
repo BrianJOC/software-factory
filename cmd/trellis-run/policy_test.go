@@ -1,7 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -187,4 +190,48 @@ func TestGardenPolicyEarlierReview(t *testing.T) {
 			g.checkPR(file, current, true)
 		})
 	}
+}
+
+func TestGardenPolicyApprovalHistory(t *testing.T) {
+	installTools(t)
+	g, file, data := policyGarden(t, soloPolicy)
+	clean := reviewers(data)
+	g.checkPR(file, clean, false)
+	pending := g.state().Solo
+	const stage = "expert_merge_gate"
+	const path = ".trellis/runs/garden/phase-state.json"
+	g.cli("approve", "--stage", stage, "--approver", "alice", "--commit", gitTest(t, g.root, "rev-parse", "HEAD"))
+	valid, err := os.ReadFile(filepath.Join(g.root, path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, damage := range []string{"stage", "missing-time", "changed-time", "also-pending", "missing-base"} {
+		st := g.state()
+		sign := st.Approvals[stage]
+		switch damage {
+		case "stage":
+			sign.StageID = "architecture_approval"
+		case "missing-time":
+			sign.ApprovedAt = ""
+		case "changed-time":
+			sign.ApprovedAt = "2001-01-01T00:00:00Z"
+		case "also-pending":
+			st.Solo = pending
+		case "missing-base":
+			sign.BaseSHA = ""
+		}
+		st.Approvals[stage] = sign
+		raw, err := json.Marshal(st)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.file(path, string(raw))
+		g.cli("resume", "--pr", "42")
+		if g.state().Status != "WAITING_HITL" || g.next().Action != "inspect" {
+			t.Errorf("%s accepted or actionable", damage)
+		}
+		g.file(path, string(valid))
+	}
+	g.checkPR(file, clean, true)
+	g.cli("verify-audit")
 }

@@ -36,6 +36,14 @@ type ApprovalRecord struct {
 	Note       string `json:"note,omitempty"`
 }
 
+func (a ApprovalRecord) auditDetail() string {
+	detail := fmt.Sprintf("approver=%s commit=%s", a.Approver, a.CommitSHA)
+	if a.BaseSHA != "" {
+		detail += fmt.Sprintf(" base=%s approved_at=%s", a.BaseSHA, a.ApprovedAt)
+	}
+	return detail
+}
+
 // PhaseState persists durable state-machine checkpoints in .trellis/runs/<run_id>/phase-state.json.
 type PhaseState struct {
 	Solo              *soloRequest `json:"solo_request,omitempty"`

@@ -169,7 +169,7 @@ func ApproveCommit(repoDir, runID, stageID, approver, note, commit string) (Phas
 	base := ""
 	if commit != "" {
 		req := st.Solo
-		if req == nil || str(stage, "kind") != "pull_request_review" || stageID != st.CurrentStageID || st.PullRequest == nil || req.Number != st.PullRequest.Number || req.Head != st.PullRequest.Head || commit != req.Head || !strings.EqualFold(req.Owner, approver) || !commitID.MatchString(commit) {
+		if req == nil || str(stage, "kind") != "pull_request_review" || stageID != st.CurrentStageID || st.PullRequest == nil || req.Number != st.PullRequest.Number || req.Head != st.PullRequest.Head || !commitID.MatchString(req.Base) || commit != req.Head || !strings.EqualFold(req.Owner, approver) || !commitID.MatchString(commit) {
 			return st, fmt.Errorf("no matching solo decision for this owner and commit")
 		}
 		allowed = true
@@ -217,7 +217,7 @@ func ApproveCommit(repoDir, runID, stageID, approver, note, commit string) (Phas
 	if err := SaveState(absRepo, st); err != nil {
 		return PhaseState{}, err
 	}
-	if _, err := AppendAudit(absRepo, runID, "STAGE_APPROVED", stageID, fmt.Sprintf("approver=%s commit=%s", approver, headSHA)); err != nil {
+	if _, err := AppendAudit(absRepo, runID, "STAGE_APPROVED", stageID, st.Approvals[stageID].auditDetail()); err != nil {
 		return PhaseState{}, err
 	}
 	return st, nil
