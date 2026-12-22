@@ -1319,3 +1319,247 @@ protected_paths:
 		}
 	}
 }
+
+func TestDiffIntegrityBlocksEphemeralTrellisArtifacts(t *testing.T) {
+	makeNewFileDiff := func(path, addedLine string) string {
+		return "diff --git a/" + path + " b/" + path + "\n" +
+			"new file mode 100644\n" +
+			"--- /dev/null\n" +
+			"+++ b/" + path + "\n" +
+			"@@ -0,0 +1,1 @@\n" +
+			"+" + addedLine + "\n"
+	}
+	makeEmptyNewFileDiff := func(path string) string {
+		return "diff --git a/" + path + " b/" + path + "\n" +
+			"new file mode 100644\n" +
+			"index 0000000..e69de29\n"
+	}
+	makeDeletedFileDiff := func(path, deletedLine string) string {
+		return "diff --git a/" + path + " b/" + path + "\n" +
+			"deleted file mode 100644\n" +
+			"--- a/" + path + "\n" +
+			"+++ /dev/null\n" +
+			"@@ -1,1 +0,0 @@\n" +
+			"-" + deletedLine + "\n"
+	}
+	makeEmptyDeletedFileDiff := func(path string) string {
+		return "diff --git a/" + path + " b/" + path + "\n" +
+			"deleted file mode 100644\n" +
+			"index e69de29..0000000\n"
+	}
+
+	// 1. Adding or modifying non-.gitkeep files under all 5 ephemeral directories (including .md, nested, ./, uppercase, 0-byte) must FAIL closed.
+	blockedCases := []struct {
+		name string
+		path string
+		diff string
+	}{
+		{"add_handoff", ".trellis/handoffs/handoff.yaml", makeNewFileDiff(".trellis/handoffs/handoff.yaml", "handoff_id: HND-1")},
+		{"mod_handoff", ".trellis/handoffs/handoff.yaml", makeUnifiedFileDiff(".trellis/handoffs/handoff.yaml", "owner: dev")},
+		{"add_ticket_md", ".trellis/tickets/tkt-0001.md", makeNewFileDiff(".trellis/tickets/tkt-0001.md", "# Ticket 1")},
+		{"mod_ticket_md", ".trellis/tickets/tkt-0001.md", makeUnifiedFileDiff(".trellis/tickets/tkt-0001.md", "status: open")},
+		{"add_verdict", ".trellis/verdicts/review-skeptic.json", makeNewFileDiff(".trellis/verdicts/review-skeptic.json", `{"verdict":"PASS"}`)},
+		{"mod_verdict", ".trellis/verdicts/review-skeptic.json", makeUnifiedFileDiff(".trellis/verdicts/review-skeptic.json", `{"verdict":"BLOCK"}`)},
+		{"add_runs_nested", ".trellis/runs/run-1/audit.jsonl", makeNewFileDiff(".trellis/runs/run-1/audit.jsonl", `{"stage":"init"}`)},
+		{"mod_runs_nested", ".trellis/runs/run-1/phase-state.json", makeUnifiedFileDiff(".trellis/runs/run-1/phase-state.json", `{"status":"running"}`)},
+		{"add_tmp", ".trellis/tmp/diff-integrity.receipt.json", makeNewFileDiff(".trellis/tmp/diff-integrity.receipt.json", `{"check":"diff-integrity"}`)},
+		{"mod_tmp", ".trellis/tmp/scratch.txt", makeUnifiedFileDiff(".trellis/tmp/scratch.txt", "temp")},
+		{"add_empty_zero_byte", ".trellis/tmp/empty.log", makeEmptyNewFileDiff(".trellis/tmp/empty.log")},
+		{"leading_dot_slash", "./.trellis/handoffs/handoff.yaml", makeNewFileDiff("./.trellis/handoffs/handoff.yaml", "handoff_id: HND-2")},
+		{"double_dot_slash", "././.trellis/tickets/sub/tkt-0002.md", makeNewFileDiff("././.trellis/tickets/sub/tkt-0002.md", "# Nested")},
+		{"uppercase_handoffs", ".TRELLIS/HANDOFFS/Handoff.yaml", makeNewFileDiff(".TRELLIS/HANDOFFS/Handoff.yaml", "handoff_id: HND-3")},
+		{"mixed_case_runs", ".Trellis/Runs/Run-42/Audit.jsonl", makeUnifiedFileDiff(".Trellis/Runs/Run-42/Audit.jsonl", "{}")},
+	}
+
+	for _, tc := range blockedCases {
+		t.Run("block_"+tc.name, func(t *testing.T) {
+			r := gate.CheckDiffIntegrity(tc.diff, "base", "head")
+			if r.ExitCode != gate.ExitFail || r.OverallStatus != gate.StatusFail {
+				t.Fatalf("expected FAIL (exit 1) for %s, got %+v", tc.path, r)
+			}
+			det := r.Details.(gate.DiffIntegrityDetails)
+			if len(det.PolicyAndMigrationViolations) != 1 {
+				t.Fatalf("expected 1 PolicyAndMigrationViolation for %s, got %+v", tc.path, det.PolicyAndMigrationViolations)
+			}
+			v := det.PolicyAndMigrationViolations[0]
+			if v.Kind != "ephemeral_trellis_artifact" || v.File != tc.path || v.Line != 1 {
+				t.Fatalf("unexpected finding for %s: %+v", tc.path, v)
+			}
+			if v.Sample == "" {
+				t.Fatalf("expected non-empty Sample for %s", tc.path)
+			}
+
+			// Verify JSON representation preserves kind and remediation mentions gitignore/untrack.
+			detJSON := receiptDetailsJSON(t, r)
+			rawViolations, ok := detJSON["policy_and_migration_violations"].([]any)
+			if !ok || len(rawViolations) != 1 {
+				t.Fatalf("expected 1 JSON policy_and_migration_violations entry, got %v", detJSON["policy_and_migration_violations"])
+			}
+			firstViol, ok := rawViolations[0].(map[string]any)
+			if !ok || firstViol["kind"] != "ephemeral_trellis_artifact" {
+				t.Fatalf("expected JSON kind=ephemeral_trellis_artifact, got %v", rawViolations[0])
+			}
+			remText := strings.ToLower(strings.Join(r.Remediation, " "))
+			if !strings.Contains(remText, "ephemeral") || !strings.Contains(remText, "gitignore") || (!strings.Contains(remText, "untrack") && !strings.Contains(remText, "remove")) {
+				t.Fatalf("expected explicit ephemeral-artifact remediation, got %v", r.Remediation)
+			}
+			if strings.Contains(remText, "immutable migrations") {
+				t.Fatalf("did not expect migration remediation wording when only ephemeral artifacts failed, got %v", r.Remediation)
+			}
+		})
+	}
+
+	// 2. Combined ephemeral + other policy/migration violation emits both remediation messages.
+	combinedDiff := makeNewFileDiff(".trellis/tickets/tkt-9999.md", "# Ephemeral") +
+		"diff --git a/deploy/terraform/main.tf b/deploy/terraform/main.tf\n" +
+		"--- a/deploy/terraform/main.tf\n" +
+		"+++ b/deploy/terraform/main.tf\n" +
+		"@@ -10,1 +10,0 @@\n" +
+		"-  prevent_destroy = true\n"
+	rCombined := gate.CheckDiffIntegrity(combinedDiff, "base", "head")
+	if rCombined.ExitCode != gate.ExitFail || rCombined.OverallStatus != gate.StatusFail {
+		t.Fatalf("expected combined diff to FAIL, got %+v", rCombined)
+	}
+	combDet := rCombined.Details.(gate.DiffIntegrityDetails)
+	if len(combDet.PolicyAndMigrationViolations) != 2 {
+		t.Fatalf("expected 2 PolicyAndMigrationViolations in combined diff, got %+v", combDet.PolicyAndMigrationViolations)
+	}
+	combRem := strings.ToLower(strings.Join(rCombined.Remediation, "\n"))
+	if !strings.Contains(combRem, "prevent_destroy") || !strings.Contains(combRem, "immutable migrations") {
+		t.Fatalf("expected existing policy/migration remediation preserved in combined diff, got %v", rCombined.Remediation)
+	}
+	if !strings.Contains(combRem, "ephemeral") || !strings.Contains(combRem, "gitignore") {
+		t.Fatalf("expected ephemeral-artifact remediation included in combined diff, got %v", rCombined.Remediation)
+	}
+
+	// 3. Deleting previously committed ephemeral files (+++ /dev/null -> IsDeletedFile == true) PASSES.
+	deletedEphemeralPaths := []string{
+		".trellis/handoffs/handoff.yaml",
+		".trellis/tickets/tkt-0001.md",
+		".trellis/verdicts/review-skeptic.json",
+		".trellis/runs/run-1/audit.jsonl",
+		".trellis/tmp/diff-integrity.receipt.json",
+		"./.trellis/handoffs/legacy.yaml",
+		".TRELLIS/TICKETS/OLD.MD",
+	}
+	for _, p := range deletedEphemeralPaths {
+		t.Run("allow_delete_"+p, func(t *testing.T) {
+			r := gate.CheckDiffIntegrity(makeDeletedFileDiff(p, "old content"), "base", "head")
+			if r.ExitCode != gate.ExitVerified || r.OverallStatus != gate.StatusVerified {
+				t.Fatalf("expected VERIFIED (exit 0) when deleting %s, got %+v", p, r)
+			}
+			det := r.Details.(gate.DiffIntegrityDetails)
+			if len(det.PolicyAndMigrationViolations) != 0 {
+				t.Fatalf("expected 0 violations when deleting %s, got %+v", p, det.PolicyAndMigrationViolations)
+			}
+		})
+	}
+
+	// 4. Unconditional .gitkeep exemption: 0-byte deletion (no +++ /dev/null), 0-byte creation, and non-empty edits PASS.
+	gitkeepPaths := []string{
+		".trellis/handoffs/.gitkeep",
+		".trellis/tickets/.gitkeep",
+		".trellis/verdicts/.gitkeep",
+		".trellis/runs/.gitkeep",
+		".trellis/tmp/.gitkeep",
+		".trellis/runs/run-1/.gitkeep",
+		"./.trellis/handoffs/.gitkeep",
+		".TRELLIS/TMP/.GITKEEP",
+	}
+	for _, p := range gitkeepPaths {
+		t.Run("allow_gitkeep_empty_delete_"+p, func(t *testing.T) {
+			r := gate.CheckDiffIntegrity(makeEmptyDeletedFileDiff(p), "base", "head")
+			if r.ExitCode != gate.ExitVerified || r.OverallStatus != gate.StatusVerified {
+				t.Fatalf("expected VERIFIED (exit 0) for 0-byte delete of %s, got %+v", p, r)
+			}
+		})
+		t.Run("allow_gitkeep_empty_add_"+p, func(t *testing.T) {
+			r := gate.CheckDiffIntegrity(makeEmptyNewFileDiff(p), "base", "head")
+			if r.ExitCode != gate.ExitVerified || r.OverallStatus != gate.StatusVerified {
+				t.Fatalf("expected VERIFIED (exit 0) for 0-byte add of %s, got %+v", p, r)
+			}
+		})
+		t.Run("allow_gitkeep_mod_"+p, func(t *testing.T) {
+			r := gate.CheckDiffIntegrity(makeUnifiedFileDiff(p, "# keep"), "base", "head")
+			if r.ExitCode != gate.ExitVerified || r.OverallStatus != gate.StatusVerified {
+				t.Fatalf("expected VERIFIED (exit 0) for edit of %s, got %+v", p, r)
+			}
+		})
+	}
+
+	// 5. Observations, sibling prefixes, and durable .trellis/ paths PASS and are not flagged.
+	allowedPaths := []string{
+		".trellis/observations/OBS-1.yaml",
+		".trellis/observations/nested/OBS-2.yaml",
+		".trellis/handoffs-backup/handoff.yaml",
+		".trellis/tickets_archive/tkt-0001.md",
+		".trellis/verdicts2/v.json",
+		".trellis/runs-old/state.json",
+		".trellis/tmp_dir/out.json",
+		".trellis/postmortems/PM-2026-0001.yaml",
+		".trellis/recipes/tier-2-standard.recipe.yaml",
+		".trellis/model-routing.yaml",
+		".trellis/baseline.json",
+		".trellis/factory-lock.json",
+		".trellis/garden.yaml",
+	}
+	for _, p := range allowedPaths {
+		t.Run("allow_path_"+p, func(t *testing.T) {
+			r := gate.CheckDiffIntegrity(makeNewFileDiff(p, "key: value"), "base", "head")
+			if r.ExitCode != gate.ExitVerified || r.OverallStatus != gate.StatusVerified {
+				t.Fatalf("expected VERIFIED (exit 0) for allowed path %s, got %+v", p, r)
+			}
+			det := r.Details.(gate.DiffIntegrityDetails)
+			if len(det.PolicyAndMigrationViolations) != 0 {
+				t.Fatalf("expected 0 violations for allowed path %s, got %+v", p, det.PolicyAndMigrationViolations)
+			}
+		})
+	}
+
+	// 6. Live git diff verifies real git rm of 0-byte .gitkeep and non-empty legacy artifact PASS while committing a ticket FAILS.
+	tmp := t.TempDir()
+	gitRepo := filepath.Join(tmp, "repo")
+	for _, dir := range []string{".trellis/handoffs", ".trellis/tickets"} {
+		if err := os.MkdirAll(filepath.Join(gitRepo, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runGit := func(args ...string) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = gitRepo
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=t@e", "GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=t@e")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v (%s)", args, err, string(out))
+		}
+	}
+	runGit("init", "-b", "main")
+	if err := os.WriteFile(filepath.Join(gitRepo, ".trellis/handoffs/.gitkeep"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gitRepo, ".trellis/handoffs/legacy.yaml"), []byte("handoff_id: HND-OLD\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", ".")
+	runGit("commit", "-m", "base")
+
+	runGit("rm", ".trellis/handoffs/.gitkeep", ".trellis/handoffs/legacy.yaml")
+	runGit("commit", "-m", "cleanup legacy ephemeral files")
+	rCleanup := gate.CheckDiffIntegrityFromInputs(gitRepo, "HEAD~1", "HEAD", "")
+	if rCleanup.ExitCode != gate.ExitVerified || rCleanup.OverallStatus != gate.StatusVerified {
+		t.Fatalf("expected git rm cleanup of 0-byte .gitkeep and legacy handoff to PASS, got %+v", rCleanup)
+	}
+
+	if err := os.WriteFile(filepath.Join(gitRepo, ".trellis/tickets/tkt-0001.md"), []byte("# ephemeral ticket\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", ".trellis/tickets/tkt-0001.md")
+	runGit("commit", "-m", "accidentally commit ticket")
+	rCommitTicket := gate.CheckDiffIntegrityFromInputs(gitRepo, "HEAD~1", "HEAD", "")
+	if rCommitTicket.ExitCode != gate.ExitFail || rCommitTicket.OverallStatus != gate.StatusFail {
+		t.Fatalf("expected committing .trellis/tickets/tkt-0001.md to FAIL, got %+v", rCommitTicket)
+	}
+	ticketDet := rCommitTicket.Details.(gate.DiffIntegrityDetails)
+	if len(ticketDet.PolicyAndMigrationViolations) != 1 || ticketDet.PolicyAndMigrationViolations[0].Kind != "ephemeral_trellis_artifact" {
+		t.Fatalf("expected ephemeral_trellis_artifact finding on live git commit, got %+v", ticketDet.PolicyAndMigrationViolations)
+	}
+}

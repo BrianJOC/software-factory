@@ -31,6 +31,10 @@ venv/
 *.local.*
 
 # Ephemeral agent, sandbox, and runtime verification outputs
+.trellis/handoffs/
+.trellis/tickets/
+.trellis/verdicts/
+.trellis/observations/
 .trellis/tmp/
 .trellis/runs/
 .trellis/readiness-report.json

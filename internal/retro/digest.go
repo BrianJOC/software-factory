@@ -179,46 +179,79 @@ func collectVerdictSignals(root string) []VerdictSignal {
 			continue
 		}
 		var v struct {
-			Reviewer string `json:"reviewer"`
-			Verdict  string `json:"verdict"`
+			Reviewer json.RawMessage `json:"reviewer"`
+			Verdict  string          `json:"verdict"`
 			Findings []struct {
 				ID            string `json:"id"`
 				Category      string `json:"category"`
 				Severity      string `json:"severity"`
 				Path          string `json:"path"`
+				Location      string `json:"location"`
 				Message       string `json:"message"`
+				Claim         string `json:"claim"`
 				CandidateRule string `json:"candidate_rule"`
 			} `json:"findings"`
 		}
-		if err := json.Unmarshal(raw, &v); err != nil || v.Verdict == "" {
+		if err := json.Unmarshal(raw, &v); err != nil {
 			continue
 		}
+		verdict := strings.TrimSpace(v.Verdict)
+		if verdict == "" {
+			continue
+		}
+		reviewerName := resolveReviewerName(v.Reviewer)
+		relFile := filepath.ToSlash(filepath.Join(".trellis/verdicts", e.Name()))
 		matchedFinding := false
 		for _, f := range v.Findings {
-			if f.CandidateRule != "" || v.Verdict == "CHALLENGE" || v.Verdict == "BLOCK" {
+			if f.CandidateRule != "" || verdict == "CHALLENGE" || verdict == "BLOCK" {
 				matchedFinding = true
+				path := f.Path
+				if path == "" {
+					path = f.Location
+				}
+				msg := f.Message
+				if msg == "" {
+					msg = f.Claim
+				}
 				out = append(out, VerdictSignal{
-					File:          filepath.ToSlash(filepath.Join(".trellis/verdicts", e.Name())),
-					Reviewer:      v.Reviewer,
-					Verdict:       v.Verdict,
+					File:          relFile,
+					Reviewer:      reviewerName,
+					Verdict:       verdict,
 					FindingID:     f.ID,
 					Category:      f.Category,
 					Severity:      f.Severity,
-					Path:          f.Path,
-					Message:       f.Message,
+					Path:          path,
+					Message:       msg,
 					CandidateRule: f.CandidateRule,
 				})
 			}
 		}
-		if !matchedFinding && (v.Verdict == "CHALLENGE" || v.Verdict == "BLOCK") {
+		if !matchedFinding && (verdict == "CHALLENGE" || verdict == "BLOCK") {
 			out = append(out, VerdictSignal{
-				File:     filepath.ToSlash(filepath.Join(".trellis/verdicts", e.Name())),
-				Reviewer: v.Reviewer,
-				Verdict:  v.Verdict,
+				File:     relFile,
+				Reviewer: reviewerName,
+				Verdict:  verdict,
 			})
 		}
 	}
 	return out
+}
+
+func resolveReviewerName(raw json.RawMessage) string {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return ""
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		return strings.TrimSpace(s)
+	}
+	var obj struct {
+		Skill string `json:"skill"`
+	}
+	if err := json.Unmarshal(raw, &obj); err == nil {
+		return strings.TrimSpace(obj.Skill)
+	}
+	return ""
 }
 
 func collectRunAuditSignals(root string) []RunAuditSignal {

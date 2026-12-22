@@ -50,7 +50,7 @@ stages:
         context_isolation: "fresh"
       - id: "verify_gates"
         kind: "deterministic_gate"
-        command: "verify-gate diff-integrity --base origin/main --head HEAD && verify-gate blast-radius --ticket ${slice.path} --handoff .trellis/handoffs/handoff.yaml --base origin/main --head HEAD"
+        command: "verify-gate tier3 --ticket ${slice.path} --handoff .trellis/handoffs/handoff.yaml"
         execution_boundary: "out_of_band"
         required_gates: ["G1_provenance", "G2_test_integrity", "G4_contract_check", "G5_blast_radius"]
         goal_gate: true
@@ -89,6 +89,8 @@ stages:
         max: 1
         draft: false
         labels: ["trellis:tier-2"]
-    attach_artifacts:
-      - ".trellis/handoffs/handoff.yaml"
-      - ".trellis/verdicts/"
+    pr_evidence_summary:
+      commit_to_git: false
+      sources:
+        - ".trellis/handoffs/handoff.yaml"
+        - ".trellis/verdicts/"

@@ -16,25 +16,24 @@ Designed to enforce safety and quality through **deterministic, out-of-band mech
 ```mermaid
 flowchart LR
   subgraph Z1["1. Agent Mutation Sandbox"]
-    S["12 Passive Skills<br/>(grill, spec, slice, build, tend)"]
+    S["14 Passive Skills<br/>(grill, spec, slice, build, tend)"]
     I["Fast Inner Loop<br/>fmt, vet, unit/mock tests"]
   end
 
   subgraph Z2["2. Deterministic Go Gates & Council"]
     G["verify-gate<br/>diff-integrity · secret-guard<br/>blast-radius · plan-guard · redact"]
+    V["verify-runtime<br/>live smoke & convergence proof"]
     R["Fresh-Context 3-Persona Review<br/>skeptic · principles · north-star"]
   end
 
-  subgraph Z3["3. HITL Gate & Verification"]
+  subgraph Z3["3. Tier 3 PR review"]
     T["trellis-run<br/>phase-state + hash-chained audit"]
-    H["Human Approval<br/>merge / live infra apply"]
-    V["verify-runtime<br/>live smoke & convergence proof"]
+    D["Authorized host opens PR"]
+    H["Trusted review policy on the current PR"]
+    C["Verify current approvals and CI"]
   end
 
-  Z1 --> Z2 --> Z3
-  S --> I
-  G --> R
-  T --> H --> V
+  S --> I --> G --> V --> R --> T --> D --> H --> C
 ```
 
 ---
@@ -105,7 +104,7 @@ Then run **`/tend-garden`** inside your agent to craft a concise `< 80`-line `AG
 ### 4. Run a Feature Workflow (Natural Flow)
 
 1. Run **`/grill-and-size`** (writes `.trellis/handoffs/handoff.yaml` with the selected tier) and **`/draft-spec`** (for Tier 2/3).
-2. Review and approve the spec, then simply run **`/run-recipe`** (no arguments needed): `trellis-run` auto-detects the tier from `.trellis/handoffs/`, loads built-in embedded recipes (overridable by repo-local `.trellis/recipes/`), fast-forwards past already-completed intake/spec stages, spawns parallel isolated subagents for unblocked `AFK` slices and review councils, and stops only at human HITL gates.
+2. Review and approve the spec, then simply run **`/run-recipe`** (no arguments needed): `trellis-run` auto-detects the tier from `.trellis/handoffs/`, loads built-in embedded recipes (overridable by repo-local `.trellis/recipes/`), fast-forwards past already-completed intake/spec stages, spawns parallel isolated subagents for unblocked `AFK` slices and review councils, and pauses for required human decisions. After the Tier 3 council, the authorized host opens one PR, using a draft when supported. [Expert review and CI](docs/USAGE.md#checking-expert-approval) happen on that PR. Branch protection is optional on public and private repositories.
 3. After PR reviews, say *"log this for the retro"* (or invoke **`/add-to-retro`**) and periodically run **`/run-retro`** to sweep accumulated observations, verdicts, git churn, and retiring rules.
 
 ---
@@ -145,7 +144,7 @@ All five binaries compile with `CGO_ENABLED=0` and zero third-party Go modules.
 **Recipes (`.trellis/recipes/`):**
 - `tier-1-direct.recipe.yaml` — Low-risk, two-way-door atomic fix
 - `tier-2-standard.recipe.yaml` — Reversible feature with 1 HITL `spec_hash` freeze gate, HITL-aware slices, and 3-persona review (`review-skeptic`, `review-principles`, `review-north-star`)
-- `tier-3-heavy.recipe.yaml` — One-way-door architecture/security change with 3 human gates, mandatory ADR, frontier/`xhigh` 3-persona council, and Explainability Bar merge gate
+- `tier-3-heavy.recipe.yaml` — One-way-door architecture/security change with handoff and architecture approval, mandatory ADR, ticket clearance, a three-persona council and [configurable human approval on the PR](docs/USAGE.md#review-policy-for-different-team-sizes)
 - `infra-change.recipe.yaml` — Two-stage IaC workflow (zero-secret sandbox → `diff-integrity` + `secret-guard` + `plan-guard` → HITL apply approval → post-apply smoke verify)
 - `garden-onboarding.recipe.yaml` — Guided repository audit, scaffolding, and boundary ratcheting
 - `retro-weeding.recipe.yaml` — Periodic 4-stream batch retrospective, human weeding selection, and parallel per-weed rule graduation

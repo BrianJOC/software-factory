@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
 
 	"github.com/BrianJOC/software-factory/internal/gate"
@@ -27,6 +28,64 @@ func run(args []string) int {
 	var outPath string
 
 	switch sub {
+	case "tier3":
+		fs := flag.NewFlagSet("tier3", flag.ContinueOnError)
+		repo := fs.String("repo", ".", "clean ticket checkout")
+		base := fs.String("base", os.Getenv("TRELLIS_SLICE_BASE"), "trusted slice base, defaults to origin/main")
+		secrets := fs.Bool("secrets", false, "include secret-guard in the contract check")
+		root := os.Getenv("TRELLIS_FACTORY_ROOT")
+		fs.Func("factory", "factory root containing contracts and schemas", func(value string) error {
+			if strings.TrimSpace(value) == "" {
+				return fmt.Errorf("explicit factory root must be nonempty")
+			}
+			root = value
+			return nil
+		})
+		ticket := fs.String("ticket", "", "assigned ticket path")
+		handoff := fs.String("handoff", "", "active handoff path")
+		if fs.Parse(rest) != nil || fs.NArg() != 0 || *handoff == "" || *ticket == "" {
+			return gate.ExitInconclusive
+		}
+		if *base == "" {
+			*base = "origin/main"
+		}
+		checks := gate.CheckTier3(gate.Tier3Inputs{
+			Repo: *repo, Ticket: *ticket, Handoff: *handoff, Base: *base,
+			ExpectedHead: os.Getenv("TRELLIS_SLICE_HEAD"), Factory: root, Secrets: *secrets,
+			ValidateContracts: func(dir string) int {
+				cmd := exec.Command("validate-factory", "--root", dir, "--strict", "--check-recipes")
+				if err := cmd.Run(); err != nil {
+					if failure, ok := err.(*exec.ExitError); ok && failure.ExitCode() == gate.ExitFail {
+						return gate.ExitFail
+					}
+					return gate.ExitInconclusive
+				}
+				return gate.ExitVerified
+			},
+		})
+		enc := json.NewEncoder(os.Stdout)
+		for _, check := range checks {
+			if err := enc.Encode(check); err != nil {
+				return gate.ExitInconclusive
+			}
+			if check.ExitCode != 0 {
+				return check.ExitCode
+			}
+		}
+		if len(checks) != 4 {
+			return gate.ExitInconclusive
+		}
+		return gate.ExitVerified
+	case "provenance":
+		fs := flag.NewFlagSet("provenance", flag.ContinueOnError)
+		repo := fs.String("repo", ".", "repository checkout")
+		base := fs.String("base", "origin/main", "ancestor commit")
+		out := fs.String("out", "", "output receipt")
+		if fs.Parse(rest) != nil || fs.NArg() != 0 {
+			return gate.ExitInconclusive
+		}
+		outPath = *out
+		receipt = gate.CheckCheckout(*repo, *base)
 	case "diff-integrity":
 		fs := flag.NewFlagSet("diff-integrity", flag.ContinueOnError)
 		repo := fs.String("repo", ".", "git repository directory")
@@ -45,12 +104,15 @@ func run(args []string) int {
 		repo := fs.String("repo", ".", "git repository directory")
 		ticket := fs.String("ticket", "", "path to ticket (.md or .json)")
 		handoff := fs.String("handoff", "", "optional path to handoff.yaml")
-		schemas := fs.String("schemas", "schemas", "path to schemas directory")
+		schemas := fs.String("schemas", gate.BundledContracts, "additional schema directory (canonical schemas are built in)")
 		base := fs.String("base", "", "base git ref")
 		head := fs.String("head", "", "head git ref")
 		changed := fs.String("changed-files", "", "comma-separated changed file paths (overrides git diff)")
 		out := fs.String("out", "", "optional path to write JSON receipt")
 		if err := fs.Parse(rest); err != nil {
+			return gate.ExitInconclusive
+		}
+		if *schemas == "" {
 			return gate.ExitInconclusive
 		}
 		if *ticket == "" {
@@ -73,9 +135,12 @@ func run(args []string) int {
 		repo := fs.String("repo", ".", "git repository directory")
 		handoff := fs.String("handoff", "", "path to handoff.yaml")
 		tickets := fs.String("tickets", "", "comma-separated ticket files or directories")
-		schemas := fs.String("schemas", "schemas", "path to schemas directory")
+		schemas := fs.String("schemas", gate.BundledContracts, "additional schema directory (canonical schemas are built in)")
 		out := fs.String("out", "", "optional path to write JSON receipt")
 		if err := fs.Parse(rest); err != nil {
+			return gate.ExitInconclusive
+		}
+		if *schemas == "" {
 			return gate.ExitInconclusive
 		}
 		if *handoff == "" || *tickets == "" {
@@ -203,5 +268,5 @@ func run(args []string) int {
 }
 
 func printUsage() {
-	fmt.Fprintln(os.Stderr, "Usage: verify-gate <diff-integrity|blast-radius|decision-coverage|secret-guard|redact|plan-guard|assumption-graph> [flags]")
+	fmt.Fprintln(os.Stderr, "Usage: verify-gate <tier3|provenance|diff-integrity|blast-radius|decision-coverage|secret-guard|redact|plan-guard|assumption-graph> [flags]")
 }

@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -23,16 +24,20 @@ func SetDefaultEmbeddedFS(fsys fs.FS) {
 
 // RunOptions controls trellis-run execution.
 type RunOptions struct {
-	RepoDir     string
-	RecipePath  string
-	RunID       string
-	Mode        string
-	Fresh       bool
-	SopsEnvFile string
-	Executor    Executor
+	PRNumber     int
+	Reverify     string
+	ExecuteGates bool
+	RepoDir      string
+	RecipePath   string
+	RunID        string
+	Mode         string
+	Fresh        bool
+	SopsEnvFile  string
+	Executor     Executor
 }
 
 type parsedRecipe struct {
+	Digest                   string
 	RecipeID                 string
 	StopBeforeImplementation bool
 	Stages                   []map[string]any
@@ -66,6 +71,15 @@ func Start(opts RunOptions) (PhaseState, error) {
 	if runID == "" {
 		runID = fmt.Sprintf("%s-%s", rec.RecipeID, time.Now().UTC().Format("20060102T150405Z"))
 	}
+	if !safeID(runID) {
+		return PhaseState{}, fmt.Errorf("invalid run ID %q", runID)
+	}
+	if err := os.MkdirAll(filepath.Dir(RunDir(absRepo, runID)), 0755); err != nil {
+		return PhaseState{}, err
+	}
+	if err := os.Mkdir(RunDir(absRepo, runID), 0755); err != nil {
+		return PhaseState{}, fmt.Errorf("create new run: %w", err)
+	}
 	firstStageID := ""
 	if len(rec.Stages) > 0 {
 		firstStageID, _ = rec.Stages[0]["id"].(string)
@@ -73,6 +87,7 @@ func Start(opts RunOptions) (PhaseState, error) {
 
 	st := PhaseState{
 		SchemaVersion:     "1.0.0",
+		RecipeSHA:         rec.Digest,
 		RunID:             runID,
 		RecipeID:          rec.RecipeID,
 		RecipePath:        recipePath,
@@ -108,6 +123,11 @@ func Start(opts RunOptions) (PhaseState, error) {
 
 // Approve records explicit human approval for a paused WAITING_HITL stage (or HITL ticket).
 func Approve(repoDir, runID, stageID, approver, note string) (PhaseState, error) {
+	return ApproveCommit(repoDir, runID, stageID, approver, note, "")
+}
+
+// ApproveCommit requires the exact revision for a pending solo decision.
+func ApproveCommit(repoDir, runID, stageID, approver, note, commit string) (PhaseState, error) {
 	if strings.TrimSpace(approver) == "" {
 		return PhaseState{}, fmt.Errorf("approver is required")
 	}
@@ -125,13 +145,60 @@ func Approve(repoDir, runID, stageID, approver, note string) (PhaseState, error)
 	if stageID == "" {
 		stageID = st.CurrentStageID
 	}
-	if stageID != st.CurrentStageID && !strings.HasPrefix(stageID, "ticket:") {
-		return PhaseState{}, fmt.Errorf("PHASE ORDER VIOLATION: run %s is paused at stage %q, cannot approve %q", runID, st.CurrentStageID, stageID)
+	rec, err := loadRecipe(absRepo, st.RecipePath)
+	if err != nil {
+		return st, err
+	}
+	if st.CurrentStageIndex >= len(rec.Stages) || st.RecipeSHA != rec.Digest {
+		return st, fmt.Errorf("stale or missing recipe checkpoint")
+	}
+	stage := rec.Stages[st.CurrentStageIndex]
+	if err := checkPriorSteps(absRepo, &st, rec); err != nil {
+		return st, err
+	}
+	if i := expiredReview(absRepo, &st, rec); i >= 0 {
+		return st, fmt.Errorf("expired review %s, resume before approving", str(rec.Stages[i], "id"))
+	}
+	allowed := str(stage, "kind") == "human_approval" && stageID == st.CurrentStageID
+	if f := st.Frontiers[st.CurrentStageID]; str(stage, "kind") == "parallel_ready_frontier" && f != nil && f.PendingTicket != "" {
+		if err := checkFrozenPlan(absRepo, &st, st.CurrentStageID); err != nil {
+			return st, err
+		}
+		allowed = stageID == "ticket:"+f.PendingTicket && f.pendingReady()
+	}
+	base := ""
+	if commit != "" {
+		req := st.Solo
+		if req == nil || str(stage, "kind") != "pull_request_review" || stageID != st.CurrentStageID || st.PullRequest == nil || req.Number != st.PullRequest.Number || req.Head != st.PullRequest.Head || !commitID.MatchString(req.Base) || commit != req.Head || !strings.EqualFold(req.Owner, approver) || !commitID.MatchString(commit) {
+			return st, fmt.Errorf("no matching solo decision for this owner and commit")
+		}
+		allowed = true
+		base = req.Base
+	}
+	if _, ok := st.Approvals[stageID]; !allowed || ok {
+		return st, fmt.Errorf("no pending human approval for %q", stageID)
 	}
 
 	headSHA := gitdiff.ResolveCommitSHA(absRepo, "HEAD")
+	if commit != "" {
+		if commit != headSHA {
+			return st, fmt.Errorf("solo approval revision changed")
+		}
+		st.Solo = nil
+	}
+	if st.Mode != ModeDryRun && slices.Contains(inputApprovalStages, stageID) {
+		sum, err := approvalInput(absRepo, stageID)
+		if err != nil {
+			return st, err
+		}
+		if st.StageEvidence == nil {
+			st.StageEvidence = map[string]string{}
+		}
+		st.StageEvidence[stageID] = sum
+	}
 	st.HeadCommitSHA = headSHA
 	st.Approvals[stageID] = ApprovalRecord{
+		BaseSHA:    base,
 		StageID:    stageID,
 		Approver:   approver,
 		ApprovedAt: time.Now().UTC().Format(time.RFC3339),
@@ -150,15 +217,23 @@ func Approve(repoDir, runID, stageID, approver, note string) (PhaseState, error)
 	if err := SaveState(absRepo, st); err != nil {
 		return PhaseState{}, err
 	}
-	if _, err := AppendAudit(absRepo, runID, "STAGE_APPROVED", stageID, fmt.Sprintf("approver=%s commit=%s", approver, headSHA)); err != nil {
+	if _, err := AppendAudit(absRepo, runID, "STAGE_APPROVED", stageID, st.Approvals[stageID].auditDetail()); err != nil {
 		return PhaseState{}, err
 	}
 	return st, nil
 }
 
-// CompleteStage marks a non-human interactive stage (agent_skill, parallel_ready_frontier, parallel_review) complete.
-// It fails closed if invoked on a human_approval gate so agents cannot self-approve HITL gates.
+// CompleteStage acknowledges standalone skills and review reports.
 func CompleteStage(repoDir, runID, stageID, note string) (PhaseState, error) {
+	return ReportStage(repoDir, runID, stageID, note, StepReport{})
+}
+
+type StepReport struct {
+	TicketID, StepID string
+	Attempt          int
+}
+
+func ReportStage(repoDir, runID, stageID, note string, report StepReport) (PhaseState, error) {
 	absRepo, err := filepath.Abs(repoDir)
 	if err != nil {
 		return PhaseState{}, err
@@ -180,11 +255,55 @@ func CompleteStage(repoDir, runID, stageID, note string) (PhaseState, error) {
 	if err != nil {
 		return PhaseState{}, err
 	}
-	if st.CurrentStageIndex < len(rec.Stages) {
-		kind, _ := rec.Stages[st.CurrentStageIndex]["kind"].(string)
-		if kind == "human_approval" {
-			return PhaseState{}, fmt.Errorf("HITL GUARD VIOLATION: stage %q is a human_approval gate; agents cannot use complete-stage—use trellis-run approve with a named human approver", stageID)
+	if st.CurrentStageIndex >= len(rec.Stages) || rec.Digest != st.RecipeSHA {
+		return st, fmt.Errorf("missing or changed recipe checkpoint")
+	}
+	if err := checkPriorSteps(absRepo, &st, rec); err != nil {
+		return st, err
+	}
+	stage := rec.Stages[st.CurrentStageIndex]
+	kind := str(stage, "kind")
+	if kind == "human_approval" {
+		return st, fmt.Errorf("HITL GUARD VIOLATION: stage %q requires a named human", stageID)
+	}
+	if st.Mode != ModeInteractive || str(stage, "id") != stageID {
+		return st, fmt.Errorf("not an interactive stage")
+	}
+	if kind == "parallel_ready_frontier" {
+		if err := checkFrozenPlan(absRepo, &st, stageID); err != nil {
+			return st, err
 		}
+		f := st.Frontiers[stageID]
+		if f.PendingTicket != "" && !f.pendingReady() {
+			return st, fmt.Errorf("invalid pending approval for %s", f.PendingTicket)
+		}
+		return reportTicket(absRepo, &st, stage, report)
+	}
+	if report != (StepReport{}) || kind != "agent_skill" && kind != "parallel_review" {
+		return st, fmt.Errorf("unexpected completion for stage %s", stageID)
+	}
+	if st.StageCompletions[stageID] != "" {
+		return st, fmt.Errorf("duplicate completion")
+	}
+	if kind == "agent_skill" && hasKey(stage, "required_gates") {
+		if err := recordStageEvidence(absRepo, &st, stage, nil); err != nil {
+			return st, err
+		}
+	}
+	if kind == "parallel_review" {
+		c, err := prepareCouncil(absRepo, &st, rec, st.CurrentStageIndex, false)
+		if err != nil {
+			return st, err
+		}
+		outcome, set, err := c.validate()
+		if err != nil {
+			return st, err
+		}
+		if outcome == "BLOCK" {
+			return failRun(absRepo, &st, stageID, "review council blocked release")
+		}
+		c.state.Accepted = set
+		c.state.Outcome = outcome
 	}
 	if st.StageCompletions == nil {
 		st.StageCompletions = map[string]string{}
@@ -212,12 +331,24 @@ func Resume(opts RunOptions) (PhaseState, error) {
 		return PhaseState{}, err
 	}
 	if st.Status == StatusCompleted || st.Status == StatusFailed {
+		if opts.PRNumber != 0 || opts.Reverify != "" {
+			return st, fmt.Errorf("run already ended, no PR review was performed")
+		}
 		return st, nil
 	}
 
 	rec, err := loadRecipe(absRepo, st.RecipePath)
 	if err != nil {
 		return PhaseState{}, err
+	}
+	if rec.Digest != st.RecipeSHA || st.CurrentStageIndex >= len(rec.Stages) || str(rec.Stages[st.CurrentStageIndex], "id") != st.CurrentStageID {
+		return pauseInconclusive(absRepo, &st, st.CurrentStageID, "missing or changed checkpoint, inspect and start a fresh run")
+	}
+	if opts.PRNumber != 0 && (opts.PRNumber < 1 || st.Mode == ModeDryRun || str(rec.Stages[st.CurrentStageIndex], "kind") != "pull_request_review") {
+		return st, fmt.Errorf("--pr requires a pending pull request review")
+	}
+	if st.Status == StatusWaitingHITL && str(rec.Stages[st.CurrentStageIndex], "kind") == "parallel_ready_frontier" && st.Frontiers[st.CurrentStageID] == nil {
+		return pauseInconclusive(absRepo, &st, st.CurrentStageID, "missing frontier checkpoint, inspect and start a fresh run")
 	}
 	roles, err := loadModelRouting(absRepo)
 	if err != nil {
@@ -230,7 +361,7 @@ func Resume(opts RunOptions) (PhaseState, error) {
 
 	// Enforce frozen spec_hash invariant across transitions
 	if st.FrozenSpecHash != "" {
-		if curHash := discoverHandoffSpecHash(absRepo); curHash != "" && curHash != st.FrozenSpecHash {
+		if curHash := discoverHandoffSpecHash(absRepo); curHash != st.FrozenSpecHash {
 			st.Status = StatusFailed
 			st.LastMessage = fmt.Sprintf("SPEC_HASH_DRIFT: frozen %s != current %s", st.FrozenSpecHash, curHash)
 			_ = SaveState(absRepo, st)
@@ -239,7 +370,22 @@ func Resume(opts RunOptions) (PhaseState, error) {
 		}
 	}
 
+	if opts.Reverify != "" {
+		if err := reverifyPR(absRepo, &st, rec, opts); err != nil {
+			return st, err
+		}
+		opts.PRNumber = 0
+	}
 	for st.CurrentStageIndex < len(rec.Stages) {
+		if err := checkPriorSteps(absRepo, &st, rec); err != nil {
+			return pauseInconclusive(absRepo, &st, str(rec.Stages[st.CurrentStageIndex], "id"), err.Error())
+		}
+		if rewound, err := revisitReview(absRepo, &st, rec); err != nil {
+			return pauseInconclusive(absRepo, &st, st.CurrentStageID, err.Error())
+		} else if rewound {
+			continue
+		}
+
 		stage := rec.Stages[st.CurrentStageIndex]
 		stageID, _ := stage["id"].(string)
 		kind, _ := stage["kind"].(string)
@@ -289,6 +435,13 @@ func Resume(opts RunOptions) (PhaseState, error) {
 				StripBuilderReasoning: strip,
 				OutputSchema:          outSchema,
 			}
+			if st.Mode == ModeExec && hasKey(stage, "required_gates") {
+				head, err := reviewHead(absRepo)
+				if err != nil {
+					return pauseInconclusive(absRepo, &st, stageID, err.Error())
+				}
+				req.Prompt = fmt.Sprintf("Execute %s read-only. Return one JSON object on stdout with run_id=%q, stage_id=%q, spec_hash=%q, commit_sha=%q, gate_id=G3_behavioral_evidence, status and a nonempty observation. Use VERIFIED only after observing the expected result.", skillName, st.RunID, stageID, st.FrozenSpecHash, head)
+			}
 			spec, err := BuildBackendCommand(req)
 			if err != nil {
 				return failRun(absRepo, &st, stageID, err.Error())
@@ -296,8 +449,18 @@ func Resume(opts RunOptions) (PhaseState, error) {
 
 			if st.Mode == ModeInteractive {
 				_, done := st.StageCompletions[stageID]
-				_, approved := st.Approvals[stageID]
-				if !done && !approved {
+				if !done && st.PreparedSpec != nil && stageID == "spec_and_adr" && skillName == "draft-spec" {
+					if st.Approvals["handoff_approval"].Approver == "" || st.FrozenSpecHash != st.PreparedSpec.SHA256 {
+						return pauseInconclusive(absRepo, &st, stageID, "prepared spec requires matching handoff approval")
+					}
+					detail := fmt.Sprintf("pre-existing spec %s (%s)", st.PreparedSpec.Path, st.PreparedSpec.SHA256)
+					if err := recordReviewOnce(absRepo, st.RunID, "PRE_EXISTING_ARTIFACT", stageID, detail); err != nil {
+						return st, err
+					}
+					st.StageCompletions[stageID] = time.Now().UTC().Format(time.RFC3339)
+					done = true
+				}
+				if !done {
 					st.Status = StatusWaitingHITL
 					st.LastMessage = fmt.Sprintf("Interactive stage %q: run skill %q (role=%s, backend=%s), then run complete-stage & resume.", stageID, skillName, roleName, roleCfg.Backend)
 					if err := SaveState(absRepo, st); err != nil {
@@ -306,10 +469,13 @@ func Resume(opts RunOptions) (PhaseState, error) {
 					_, _ = AppendAudit(absRepo, st.RunID, "INTERACTIVE_WAIT", stageID, fmt.Sprintf("skill=%s backend=%s", skillName, roleCfg.Backend))
 					return st, nil
 				}
+				if err := checkStageEvidence(absRepo, &st, stage); err != nil {
+					return pauseInconclusive(absRepo, &st, stageID, err.Error())
+				}
 			} else if st.Mode == ModeExec {
 				code, out, err := exec.RunSkill(req, spec)
 				if err != nil || code == 2 {
-					return pauseInconclusive(absRepo, &st, stageID, fmt.Sprintf("skill %s inconclusive (code=%d): %v %s", skillName, code, err, out))
+					return pauseInconclusive(absRepo, &st, stageID, fmt.Sprintf("skill %s inconclusive (code=%d) diagnostic=%s", skillName, code, diagnosticDigest(out, err)))
 				}
 				if code != 0 {
 					if jumped, jerr := handleRetryOrFail(absRepo, &st, rec, stage, stageID, fmt.Sprintf("skill %s exited %d", skillName, code)); jerr != nil {
@@ -317,6 +483,32 @@ func Resume(opts RunOptions) (PhaseState, error) {
 					} else if jumped {
 						continue
 					}
+				}
+				if hasKey(stage, "required_gates") {
+					if err := recordStageEvidence(absRepo, &st, stage, []byte(out)); err != nil {
+						return pauseInconclusive(absRepo, &st, stageID, err.Error())
+					}
+				}
+			}
+			if raw, ok := stage["post_check"]; ok && st.Mode != ModeDryRun {
+				cmd, ok := raw.(string)
+				if !ok || strings.TrimSpace(cmd) == "" {
+					return failRun(absRepo, &st, stageID, "invalid post_check")
+				}
+				st.PostCheck = stageID
+				if err := SaveState(absRepo, st); err != nil {
+					return st, err
+				}
+				code, out, err := exec.RunGate(absRepo, cmd)
+				st.PostCheck = ""
+				if err != nil || code == 2 {
+					return pauseInconclusive(absRepo, &st, stageID, fmt.Sprintf("post_check inconclusive (exit %d) diagnostic=%s", code, diagnosticDigest(out, err)))
+				}
+				if code != 0 {
+					return failRun(absRepo, &st, stageID, fmt.Sprintf("post_check exit %d diagnostic=%s", code, diagnosticDigest(out, err)))
+				}
+				if _, err := AppendAudit(absRepo, st.RunID, "POST_CHECK_VERIFIED", stageID, digest([]byte(cmd))); err != nil {
+					return st, err
 				}
 			}
 			st.CompletedStages = append(st.CompletedStages, stageID)
@@ -333,13 +525,18 @@ func Resume(opts RunOptions) (PhaseState, error) {
 			}
 			code, out, err := exec.RunGate(absRepo, cmdStr)
 			if err != nil || code == 2 {
-				return pauseInconclusive(absRepo, &st, stageID, fmt.Sprintf("gate %s returned INCONCLUSIVE (exit %d): %s", stageID, code, out))
+				return pauseInconclusive(absRepo, &st, stageID, fmt.Sprintf("gate %s returned INCONCLUSIVE (exit %d) diagnostic=%s", stageID, code, diagnosticDigest(out, err)))
 			}
 			if code != 0 {
-				if jumped, jerr := handleRetryOrFail(absRepo, &st, rec, stage, stageID, fmt.Sprintf("gate %s failed (exit %d): %s", stageID, code, out)); jerr != nil {
+				if jumped, jerr := handleRetryOrFail(absRepo, &st, rec, stage, stageID, fmt.Sprintf("gate %s failed (exit %d) diagnostic=%s", stageID, code, diagnosticDigest(out, err))); jerr != nil {
 					return st, jerr
 				} else if jumped {
 					continue
+				}
+			}
+			if hasKey(stage, "required_gates") {
+				if err := recordStageEvidence(absRepo, &st, stage, []byte(out)); err != nil {
+					return pauseInconclusive(absRepo, &st, stageID, err.Error())
 				}
 			}
 			st.CompletedStages = append(st.CompletedStages, stageID)
@@ -347,110 +544,46 @@ func Resume(opts RunOptions) (PhaseState, error) {
 			_, _ = AppendAudit(absRepo, st.RunID, "GATE_VERIFIED", stageID, "exit=0")
 
 		case "parallel_ready_frontier":
-			frontier, err := ComputeReadyFrontier(filepath.Join(absRepo, ".trellis", "tickets"), st.TicketStates)
-			if err != nil {
-				return failRun(absRepo, &st, stageID, err.Error())
-			}
-			respectMode, _ := stage["respect_execution_mode"].(bool)
-			if respectMode && len(frontier.ReadyHITL) > 0 {
-				for _, ht := range frontier.ReadyHITL {
-					approvalKey := "ticket:" + ht.ID
-					if _, ok := st.Approvals[approvalKey]; !ok {
-						st.Status = StatusWaitingHITL
-						st.LastMessage = fmt.Sprintf("HITL ticket %s ready in frontier; approve via --stage %s before executing", ht.ID, approvalKey)
-						_ = SaveState(absRepo, st)
-						_, _ = AppendAudit(absRepo, st.RunID, "HITL_TICKET_PAUSED", stageID, ht.ID)
-						return st, nil
-					}
-					st.TicketStates[ht.ID] = "closed"
+			if st.Mode != ModeDryRun {
+				if err := runFrontier(absRepo, &st, stage, roles, exec, opts.ExecuteGates); err != nil {
+					return failRun(absRepo, &st, stageID, err.Error())
 				}
-			}
-			if st.Mode == ModeInteractive && len(frontier.ReadyAFK) > 0 {
-				_, done := st.StageCompletions[stageID]
-				_, approved := st.Approvals[stageID]
-				if !done && !approved {
-					var ids []string
-					for _, t := range frontier.ReadyAFK {
-						ids = append(ids, t.ID)
-					}
-					st.Status = StatusWaitingHITL
-					st.LastMessage = fmt.Sprintf("Interactive ready frontier %q: ready AFK tickets=[%s]; execute slices then run complete-stage & resume.", stageID, strings.Join(ids, ", "))
-					_ = SaveState(absRepo, st)
-					_, _ = AppendAudit(absRepo, st.RunID, "FRONTIER_WAIT", stageID, strings.Join(ids, ","))
+				if st.Status == StatusWaitingHITL {
 					return st, nil
 				}
 			}
-			for _, tk := range frontier.ReadyAFK {
-				st.TicketStates[tk.ID] = "closed"
-			}
 			st.CompletedStages = append(st.CompletedStages, stageID)
 			st.CurrentStageIndex++
-			_, _ = AppendAudit(absRepo, st.RunID, "STAGE_COMPLETED", stageID, fmt.Sprintf("ready_afk=%d ready_hitl=%d", len(frontier.ReadyAFK), len(frontier.ReadyHITL)))
+			_, _ = AppendAudit(absRepo, st.RunID, "STAGE_COMPLETED", stageID, "frontier mode="+st.Mode)
 
 		case "parallel_review":
-			tasks, _ := stage["tasks"].([]any)
-			if st.Mode == ModeInteractive {
-				_, done := st.StageCompletions[stageID]
-				_, approved := st.Approvals[stageID]
-				if !done && !approved {
-					var names []string
-					for _, raw := range tasks {
-						if tm, ok := raw.(map[string]any); ok {
-							if s, ok := tm["skill"].(string); ok {
-								names = append(names, s)
-							}
-						}
-					}
-					st.Status = StatusWaitingHITL
-					st.LastMessage = fmt.Sprintf("Interactive review council %q: run fresh-context [%s], then run complete-stage & resume.", stageID, strings.Join(names, ", "))
-					_ = SaveState(absRepo, st)
-					_, _ = AppendAudit(absRepo, st.RunID, "REVIEW_WAIT", stageID, strings.Join(names, ","))
-					return st, nil
+			if st.Mode == ModeDryRun {
+				st.CompletedStages = append(st.CompletedStages, stageID)
+				st.CurrentStageIndex++
+				continue
+			}
+			if err := runReview(absRepo, &st, rec, roles, exec); err != nil {
+				return failRun(absRepo, &st, stageID, err.Error())
+			}
+			if st.Status == StatusWaitingHITL {
+				return st, nil
+			}
+		case "pull_request_review":
+			if st.Mode != ModeDryRun {
+				if opts.PRNumber == 0 {
+					return waitForPR(absRepo, &st, prInstructions(&st))
 				}
-			} else if st.Mode == ModeExec {
-				for _, raw := range tasks {
-					tm, ok := raw.(map[string]any)
-					if !ok {
-						continue
-					}
-					skillName, _ := tm["skill"].(string)
-					roleName, _ := tm["role"].(string)
-					roleCfg, ok := roles[roleName]
-					if !ok {
-						return failRun(absRepo, &st, stageID, fmt.Sprintf("unknown review role %q", roleName))
-					}
-					req := DispatchRequest{
-						RepoDir:               absRepo,
-						SkillName:             skillName,
-						SkillPath:             filepath.Join(absRepo, "skills", skillName, "SKILL.md"),
-						RoleName:              roleName,
-						Role:                  roleCfg,
-						StripBuilderReasoning: true,
-						OutputSchema:          "schemas/verdict.schema.json",
-					}
-					spec, err := BuildBackendCommand(req)
-					if err != nil {
-						return failRun(absRepo, &st, stageID, err.Error())
-					}
-					code, out, err := exec.RunSkill(req, spec)
-					if err != nil || code == 2 {
-						return pauseInconclusive(absRepo, &st, stageID, fmt.Sprintf("reviewer %s inconclusive (exit %d): %s", skillName, code, out))
-					}
-					if code != 0 {
-						if jumped, jerr := handleRetryOrFail(absRepo, &st, rec, stage, stageID, fmt.Sprintf("reviewer %s returned challenge/block (exit %d)", skillName, code)); jerr != nil {
-							return st, jerr
-						} else if jumped {
-							goto nextLoop
-						}
-					}
+				if err := checkPullRequest(absRepo, &st, rec, opts.PRNumber); err != nil {
+					return waitForPR(absRepo, &st, err.Error())
 				}
 			}
 			st.CompletedStages = append(st.CompletedStages, stageID)
 			st.CurrentStageIndex++
-			_, _ = AppendAudit(absRepo, st.RunID, "REVIEW_COUNCIL_PASSED", stageID, fmt.Sprintf("reviewers=%d", len(tasks)))
-
 		case "safe_output":
-			if st.Mode == ModeExec {
+			// A repeated council must reuse its existing PR.
+			next := st.CurrentStageIndex + 1
+			linkedOutput := st.PullRequest != nil && next < len(rec.Stages) && str(rec.Stages[next], "kind") == "pull_request_review"
+			if st.Mode == ModeExec && !linkedOutput {
 				code, out, err := exec.RunSafeOutput(absRepo, stageID, opts.SopsEnvFile)
 				if err != nil || code != 0 {
 					return failRun(absRepo, &st, stageID, fmt.Sprintf("safe_output failed (code=%d): %v %s", code, err, out))
@@ -458,12 +591,13 @@ func Resume(opts RunOptions) (PhaseState, error) {
 			}
 			st.CompletedStages = append(st.CompletedStages, stageID)
 			st.CurrentStageIndex++
-			_, _ = AppendAudit(absRepo, st.RunID, "SAFE_OUTPUT_COMPLETED", stageID, "pr/output boundary cleared")
+			if st.Mode != ModeDryRun {
+				_, _ = AppendAudit(absRepo, st.RunID, "SAFE_OUTPUT_COMPLETED", stageID, "pr/output boundary cleared")
+			}
 
 		default:
 			return failRun(absRepo, &st, stageID, fmt.Sprintf("unsupported stage kind %q", kind))
 		}
-	nextLoop:
 	}
 
 	st.Status = StatusCompleted
@@ -472,8 +606,8 @@ func Resume(opts RunOptions) (PhaseState, error) {
 	if err := SaveState(absRepo, st); err != nil {
 		return st, err
 	}
-	_, _ = AppendAudit(absRepo, st.RunID, "RUN_COMPLETED", "", st.LastMessage)
-	return st, nil
+	_, err = AppendAudit(absRepo, st.RunID, "RUN_COMPLETED", "", st.LastMessage)
+	return st, err
 }
 
 func handleRetryOrFail(repoDir string, st *PhaseState, rec parsedRecipe, stage map[string]any, stageID, reason string) (bool, error) {
@@ -506,6 +640,18 @@ func handleRetryOrFail(repoDir string, st *PhaseState, rec parsedRecipe, stage m
 	return true, nil
 }
 
+// A backend error can repeat the command output. Retain only a digest for
+// correlation with protected logs, even if starting the command failed.
+func diagnosticDigest(out string, err error) string {
+	if out == "" && err != nil {
+		out = err.Error()
+	}
+	if out == "" {
+		return ""
+	}
+	return digest([]byte(out))
+}
+
 func failRun(repoDir string, st *PhaseState, stageID, reason string) (PhaseState, error) {
 	st.Status = StatusFailed
 	st.LastMessage = reason
@@ -517,9 +663,11 @@ func failRun(repoDir string, st *PhaseState, stageID, reason string) (PhaseState
 func pauseInconclusive(repoDir string, st *PhaseState, stageID, reason string) (PhaseState, error) {
 	st.Status = StatusWaitingHITL
 	st.LastMessage = "INCONCLUSIVE != PASS: " + reason
-	_ = SaveState(repoDir, *st)
-	_, _ = AppendAudit(repoDir, st.RunID, "INCONCLUSIVE_PAUSED", stageID, reason)
-	return *st, nil
+	if err := SaveState(repoDir, *st); err != nil {
+		return *st, err
+	}
+	_, err := AppendAudit(repoDir, st.RunID, "INCONCLUSIVE_PAUSED", stageID, reason)
+	return *st, err
 }
 
 func findStageIndex(stages []map[string]any, id string) int {
@@ -558,7 +706,7 @@ func loadRecipe(repoDir, recipePath string) (parsedRecipe, error) {
 	if !ok {
 		return parsedRecipe{}, fmt.Errorf("recipe %s root must be a mapping", full)
 	}
-	rec := parsedRecipe{}
+	rec := parsedRecipe{Digest: digest(raw)}
 	rec.RecipeID, _ = m["recipe_id"].(string)
 	rec.StopBeforeImplementation, _ = m["stop_before_implementation"].(bool)
 	if rawStages, ok := m["stages"].([]any); ok {
@@ -567,6 +715,14 @@ func loadRecipe(repoDir, recipePath string) (parsedRecipe, error) {
 				rec.Stages = append(rec.Stages, sm)
 			}
 		}
+	}
+	seen := map[string]bool{}
+	for _, stage := range rec.Stages {
+		id := str(stage, "id")
+		if !safeID(id) || seen[id] {
+			return parsedRecipe{}, fmt.Errorf("invalid or duplicate stage %q", id)
+		}
+		seen[id] = true
 	}
 	if rec.RecipeID == "" || len(rec.Stages) == 0 {
 		return parsedRecipe{}, fmt.Errorf("recipe %s missing recipe_id or stages", full)
@@ -684,6 +840,22 @@ func resolveRecipeFromHandoff(repoDir string) (string, error) {
 	return "", fmt.Errorf("handoff %s missing handoff_contract.next_recipe and effort_sizing.tier; pass --recipe explicitly", path)
 }
 
+// The Tier 3 handoff gate separates intake from drafting. Remember only a
+// draft that was present when the interactive run began. Fresh starts never
+// enter this path, including when they resume in another process.
+func preparedSpec(repo string, handoff map[string]any) *Artifact {
+	spec, _ := handoff["specification"].(map[string]any)
+	ref := Artifact{Path: str(spec, "spec_path"), SHA256: str(spec, "spec_hash")}
+	if ref.Path == "" || ref.SHA256 == "" {
+		return nil
+	}
+	data, err := verifiedBytes(repo, ref)
+	if err != nil || len(data) == 0 {
+		return nil
+	}
+	return &ref
+}
+
 func fastForwardPreExistingStages(repoDir string, rec parsedRecipe, st *PhaseState) error {
 	handoffMap, handoffPath, handoffErr := loadLatestHandoff(repoDir)
 	advanced := false
@@ -736,6 +908,12 @@ func fastForwardPreExistingStages(repoDir string, rec parsedRecipe, st *PhaseSta
 	}
 
 	if advanced {
+		if (st.RecipeID == "tier-3-heavy" || st.RecipeID == "infra-change") && st.CurrentStageID == "handoff_approval" && st.CurrentStageIndex+1 < len(rec.Stages) {
+			next := rec.Stages[st.CurrentStageIndex+1]
+			if str(next, "kind") == "agent_skill" && str(next, "id") == "spec_and_adr" && str(next, "skill") == "draft-spec" {
+				st.PreparedSpec = preparedSpec(repoDir, handoffMap)
+			}
+		}
 		return SaveState(repoDir, *st)
 	}
 	return nil
@@ -752,4 +930,106 @@ func discoverHandoffSpecHash(repoDir string) string {
 		}
 	}
 	return ""
+}
+
+func runFrontier(repo string, st *PhaseState, stage map[string]any, roles map[string]RoleConfig, exec Executor, executeGates bool) error {
+	id := st.CurrentStageID
+	f := st.Frontiers[id]
+	if f == nil {
+		if st.FrozenSpecHash != "" && discoverHandoffSpecHash(repo) != st.FrozenSpecHash {
+			return fmt.Errorf("frozen spec changed before plan capture")
+		}
+		plan, err := currentPlan(repo)
+		if err != nil {
+			return err
+		}
+		if len(st.TicketStates) > 0 || st.StageCompletions[id] != "" {
+			_, err := pauseInconclusive(repo, st, id, "missing frontier checkpoint, start a fresh run")
+			return err
+		}
+		f = newFrontier()
+		f.Plan = plan
+		f.PlanSHA = planDigest(plan)
+		st.Frontiers[id] = f
+		if err := SaveState(repo, *st); err != nil {
+			return err
+		}
+	}
+	limit := number(stage, "max_concurrency")
+	if limit < 1 {
+		limit = 1
+	}
+	for {
+		if err := checkFrozenPlan(repo, st, id); err != nil {
+			return err
+		}
+		for key := range f.Items {
+			p, err := newPipeline(repo, st, stage, f.Plan[key], roles, exec)
+			if err == nil {
+				err = p.validateProgress()
+			}
+			if err != nil {
+				_, err = pauseInconclusive(repo, st, id, fmt.Sprintf("invalid progress for %s: %v", key, err))
+				return err
+			}
+		}
+		ready, blocked, open := f.ready()
+		if open == 0 {
+			return nil
+		}
+		if len(ready) == 0 {
+			return fmt.Errorf("no ready tickets, blocked: %v", blocked)
+		}
+		if f.PendingTicket != "" {
+			if !f.pendingReady() {
+				return fmt.Errorf("invalid pending approval for %s", f.PendingTicket)
+			}
+			if st.Approvals["ticket:"+f.PendingTicket].Approver != "" {
+				f.PendingTicket = ""
+			}
+		}
+		waiting := 0
+		progressed := false
+		for _, tk := range ready {
+			if waiting >= limit {
+				break
+			}
+			if f.PendingTicket != "" && f.Items[tk.ID] == nil {
+				break
+			}
+			if tk.ExecutionMode == "HITL" && st.Approvals["ticket:"+tk.ID].Approver == "" {
+				f.PendingTicket = tk.ID
+				break
+			}
+			fresh := f.Items[tk.ID] == nil
+			p, err := newPipeline(repo, st, stage, tk, roles, exec)
+			if fresh && err == nil {
+				p.item.Attempt = max(1, st.RetryCounts["attempt:"+id+":"+tk.ID])
+			}
+			if err != nil {
+				_, err = pauseInconclusive(repo, st, id, err.Error())
+				return err
+			}
+			if err = p.drive(executeGates); err != nil {
+				return err
+			}
+			if st.Status == StatusWaitingHITL {
+				return nil
+			}
+			if p.item.Status == "verified" {
+				progressed = true
+				break
+			}
+			waiting++
+		}
+		if progressed {
+			continue
+		}
+		st.Status = StatusWaitingHITL
+		st.LastMessage = fmt.Sprintf("outstanding=%d blocked=%v pending_approval=%s", waiting, blocked, f.PendingTicket)
+		if _, err := AppendAudit(repo, st.RunID, "FRONTIER_WAIT", id, st.LastMessage); err != nil {
+			return err
+		}
+		return SaveState(repo, *st)
+	}
 }

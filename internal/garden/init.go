@@ -20,19 +20,25 @@ type InitResult struct {
 	Preserved  []string `json:"preserved"`
 }
 
-var defaultGitignoreEntries = []string{
-	".hermit/",
-	".env",
-	".env.*",
-	"!.env.example",
-	"*.tfstate",
-	"*.tfstate.*",
-	"*.tfplan",
-	".claude/settings.local.json",
-	".trellis/tmp/",
-	".trellis/runs/",
-	".trellis/readiness-report.json",
-	"artifacts/",
+func defaultGitignoreEntries() []string {
+	entries := []string{
+		".hermit/",
+		".env",
+		".env.*",
+		"!.env.example",
+		"*.tfstate",
+		"*.tfstate.*",
+		"*.tfplan",
+		".claude/settings.local.json",
+	}
+	for _, dir := range requiredEphemeralTrellisDirs {
+		entries = append(entries, dir+"/")
+	}
+	entries = append(entries,
+		".trellis/readiness-report.json",
+		"artifacts/",
+	)
+	return entries
 }
 
 const starterConstraintsMD = `# constraints.md — Repository Quality Bar
@@ -65,14 +71,10 @@ func InitGarden(targetDir string, opts InitOptions) (InitResult, error) {
 		Preserved:  []string{},
 	}
 
-	trellisDirs := []string{
-		".trellis/handoffs",
-		".trellis/tickets",
-		".trellis/verdicts",
+	durableTrellisDirs := []string{
 		".trellis/postmortems",
-		".trellis/observations",
 	}
-	for _, relDir := range trellisDirs {
+	for _, relDir := range durableTrellisDirs {
 		keepPath := filepath.Join(absTarget, filepath.FromSlash(relDir), ".gitkeep")
 		relKeep := relDir + "/.gitkeep"
 		if _, err := os.Stat(keepPath); err == nil {
@@ -88,14 +90,37 @@ func InitGarden(targetDir string, opts InitOptions) (InitResult, error) {
 		res.Created = append(res.Created, relKeep)
 	}
 
+	ephemeralTrellisDirs := []string{
+		".trellis/handoffs",
+		".trellis/tickets",
+		".trellis/verdicts",
+		".trellis/observations",
+	}
+	for _, relDir := range ephemeralTrellisDirs {
+		dirPath := filepath.Join(absTarget, filepath.FromSlash(relDir))
+		relEntry := relDir + "/"
+		if info, err := os.Stat(dirPath); err == nil && info.IsDir() {
+			res.Preserved = append(res.Preserved, relEntry)
+			continue
+		}
+		if err := os.MkdirAll(dirPath, 0o755); err != nil {
+			return res, fmt.Errorf("create %s: %w", relDir, err)
+		}
+		res.Created = append(res.Created, relEntry)
+	}
+
 	giPath := filepath.Join(absTarget, ".gitignore")
 	existingGI := ""
 	if raw, err := os.ReadFile(giPath); err == nil {
 		existingGI = string(raw)
 	}
+	missingEphemeral := make(map[string]bool)
+	for _, entry := range missingEphemeralTrellisGitignore(existingGI, nil) {
+		missingEphemeral[entry] = true
+	}
 	var toAppend []string
-	for _, entry := range defaultGitignoreEntries {
-		if !containsLine(existingGI, entry) {
+	for _, entry := range defaultGitignoreEntries() {
+		if missingEphemeral[entry] || !containsLine(existingGI, entry) {
 			toAppend = append(toAppend, entry)
 		}
 	}

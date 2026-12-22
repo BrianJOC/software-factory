@@ -77,10 +77,17 @@ var (
 		regexp.MustCompile(`(?i)\bnetwork_mode\s*:\s*['"]?host['"]?\b`),
 		regexp.MustCompile(`['"]?0\.0\.0\.0:\d+:\d+`),
 	}
-	preventDestroyRe  = regexp.MustCompile(`\bprevent_destroy\s*=\s*true\b`)
-	wideCIDRRe        = regexp.MustCompile(`(?:0\.0\.0\.0/0|::/0)`)
-	tailscaleTopKeyRe = regexp.MustCompile(`"(acls|grants|tests|sshTests)"\s*:`)
-	nonHTTPPortHintRe = regexp.MustCompile(`\b(22|5432|3306|6379|27017|2375|2376|9090)\b`)
+	preventDestroyRe         = regexp.MustCompile(`\bprevent_destroy\s*=\s*true\b`)
+	wideCIDRRe               = regexp.MustCompile(`(?:0\.0\.0\.0/0|::/0)`)
+	tailscaleTopKeyRe        = regexp.MustCompile(`"(acls|grants|tests|sshTests)"\s*:`)
+	nonHTTPPortHintRe        = regexp.MustCompile(`\b(22|5432|3306|6379|27017|2375|2376|9090)\b`)
+	ephemeralTrellisPrefixes = []string{
+		".trellis/handoffs/",
+		".trellis/tickets/",
+		".trellis/verdicts/",
+		".trellis/runs/",
+		".trellis/tmp/",
+	}
 )
 
 // DiffFinding captures one test-integrity, IaC-bypass, or suppression violation.
@@ -149,6 +156,16 @@ func checkDiffIntegrityWithProtected(diffText, baseSHA, headSHA string, protecte
 				Line:   1,
 				Kind:   kind,
 				Sample: "Historical SQL migrations are append-only; create a new migration instead of editing/deleting merged files.",
+			})
+		}
+
+		// Ephemeral .trellis artifact containment
+		if isEphemeralTrellisArtifact(f) {
+			details.PolicyAndMigrationViolations = append(details.PolicyAndMigrationViolations, DiffFinding{
+				File:   f.Path,
+				Line:   1,
+				Kind:   "ephemeral_trellis_artifact",
+				Sample: "Ephemeral .trellis/{handoffs,tickets,verdicts,runs,tmp}/ artifacts must remain gitignored and must not be committed.",
 			})
 		}
 
@@ -357,8 +374,23 @@ func checkDiffIntegrityWithProtected(diffText, baseSHA, headSHA string, protecte
 		remediation = append(remediation, fmt.Sprintf("Blocked: %d container hardening regression(s) (first: %s:%d %s). Preserve cap_drop, read_only, no-new-privileges, loopback binds, and non-root USER.", len(details.HardeningRegressions), f0.File, f0.Line, f0.Kind))
 	}
 	if len(details.PolicyAndMigrationViolations) > 0 {
-		f0 := details.PolicyAndMigrationViolations[0]
-		remediation = append(remediation, fmt.Sprintf("Blocked: %d policy/protection/migration violation(s) (first: %s:%d %s). Preserve immutable migrations, prevent_destroy, and Tailscale/network guards.", len(details.PolicyAndMigrationViolations), f0.File, f0.Line, f0.Kind))
+		var otherPolicyViolations []DiffFinding
+		var ephemeralViolations []DiffFinding
+		for _, v := range details.PolicyAndMigrationViolations {
+			if v.Kind == "ephemeral_trellis_artifact" {
+				ephemeralViolations = append(ephemeralViolations, v)
+			} else {
+				otherPolicyViolations = append(otherPolicyViolations, v)
+			}
+		}
+		if len(otherPolicyViolations) > 0 {
+			f0 := otherPolicyViolations[0]
+			remediation = append(remediation, fmt.Sprintf("Blocked: %d policy/protection/migration violation(s) (first: %s:%d %s). Preserve immutable migrations, prevent_destroy, and Tailscale/network guards.", len(otherPolicyViolations), f0.File, f0.Line, f0.Kind))
+		}
+		if len(ephemeralViolations) > 0 {
+			f0 := ephemeralViolations[0]
+			remediation = append(remediation, fmt.Sprintf("Blocked: %d ephemeral .trellis artifact commit(s) (first: %s:%d %s). Untrack/remove ephemeral .trellis/{handoffs,tickets,verdicts,runs,tmp}/ files and keep them gitignored.", len(ephemeralViolations), f0.File, f0.Line, f0.Kind))
+		}
 	}
 	if len(details.CoEditedPolicyFiles) > 0 {
 		remediation = append(remediation, fmt.Sprintf("Blocked: co-edited linter/policy config (%s) alongside production code. Split policy config changes into a separate human-reviewed PR (Certance G2/G5).", strings.Join(details.CoEditedPolicyFiles, ", ")))
@@ -540,6 +572,30 @@ func isHistoricalSQLMigration(f gitdiff.FileDiff) bool {
 	}
 	// Adding a brand-new migration file is valid; editing or deleting an existing migration is forbidden.
 	return !f.IsNewFile || f.IsDeletedFile
+}
+
+func isEphemeralTrellisArtifact(f gitdiff.FileDiff) bool {
+	if f.IsDeletedFile {
+		return false
+	}
+	norm := strings.ToLower(normalizePathCasePreserving(f.Path))
+	if norm == "" {
+		return false
+	}
+	matched := false
+	for _, prefix := range ephemeralTrellisPrefixes {
+		if strings.HasPrefix(norm, prefix) {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return false
+	}
+	if filepath.Base(norm) == ".gitkeep" {
+		return false
+	}
+	return true
 }
 
 func isTailscalePolicyFile(p string) bool {

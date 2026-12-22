@@ -93,13 +93,64 @@ Use `.trellis/recipes/infra-change.recipe.yaml` (and the reusable SHA-pinned CI 
 
 ## 4. Run Recipes in Model A (Inside Your Agent — Zero Extra API Keys)
 
-Run **`/grill-and-size`** (and **`/draft-spec`** for Tier 2/3), then invoke bare **`/run-recipe`** (or `$run-recipe` / `/skill run-recipe`). `trellis-run` automatically resolves the recipe from `.trellis/handoffs/` (using built-in embedded recipes if the target repo does not vendor `.trellis/recipes/`) and fast-forwards past already-completed intake/spec stages:
+Start with **`/grill-and-size`**. For Tier 2 or 3, use **`/draft-spec`**, then review and approve the draft before **`/run-recipe`** (or `$run-recipe` / `/skill run-recipe`). The runner reads the recipe from the handoff, using a local recipe when available and the built-in recipe otherwise. Use `--recipe <name-or-path>` to select one explicitly.
 
-- Spawns parallel isolated subagents for unblocked `AFK` tickets and 3-persona fresh-context reviews using your existing subscription.
-- Uses `trellis-run complete-stage` for completed agent stages (mechanically blocked from bypassing `human_approval` gates).
-- Stops and waits for your explicit sign-off (`trellis-run approve`) only on `human_approval` gates and `HITL`-tagged tickets.
+### Interactive Tier 3
 
-*(Pass `--recipe <name-or-path>` to select a specific recipe explicitly, `--fresh` to disable artifact fast-forward, or `--mode exec` for unattended headless CI runs.)*
+1. **Approve the handoff.** At startup the runner remembers a nonempty, repository-local spec if its bytes match the SHA-256 in the handoff. The runner still pauses for handoff approval.
+2. **Review the architecture.** On resume the runner checks the file and its path again. A match satisfies the drafting step, even across separate CLI invocations. A person must still assess the spec and architecture decision record (ADR) and approve the architecture before slicing.
+3. **Slice, implement and verify.** The host delegates ready tickets and independent reviews. Tickets marked for human approval still pause. Use `trellis-run complete-stage` for agent work and `trellis-run approve` only after explicit human sign-off.
+4. **Prepare one PR.** After the automated council passes, the host checks for an existing PR at the reviewed commit. The `open_draft_pr` action prefers a draft when supported. Open a regular PR when drafts are unavailable, including private repositories on GitHub Free. Reuse the same PR throughout review.
+5. **Review on the PR.** Link it with `resume --pr <number>`. Mark drafts ready before seeking the configured approval. Give the reviewer an observable before-and-after, a reproduction command and any remaining risk. Keep internal records local.
+
+If no matching draft exists at startup, the runner requests drafting after handoff approval. If a previously matched draft or its declaration changes, inspect the run. Restore the approved inputs or start a new run with the revised spec. Use `--fresh` to repeat intake and drafting. Headless `--mode exec` does not use interactive reuse.
+
+### Checking expert approval
+
+Tier 3 works with public and private repositories on GitHub Free without [branch protection](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches). Use an HTTPS or SSH GitHub.com `origin` and a PR into its default branch. [Draft availability](https://docs.github.com/en/rest/pulls/pulls#create-a-pull-request) varies by plan. Use a trusted host with the authenticated GitHub CLI on its path. Keep credentials out of the build sandbox. By default, set `TRELLIS_PR_CODEOWNER` and `TRELLIS_PR_SECURITY_REVIEWER` to the two designated login names without leading @ signs in trusted host configuration. The runner trusts this role mapping. Verify assignments against the repository's ownership and security policy.
+
+For example, after the host opens PR 42, use the following commands.
+
+```bash
+trellis-run resume --run market-settlement --pr 42
+trellis-run next --run market-settlement
+```
+
+When `next` reports `check_pr_review`, keep that PR. After a review or CI change, repeat the same resume command. Only explicit `--pr` invokes the read-only GitHub query. The runner never publishes, marks ready, sends a review or merges. Check the returned status even when the command exits successfully.
+
+- The PR must be open and ready, with merge state `CLEAN` and successful CI on the council’s commit.
+- A change request, incomplete review data, more than 100 latest reviews or unavailable CLI access keeps the gate pending. Only current human reviews count. The PR author and bots cannot count as peers.
+- GitHub can return `null` for the overall review decision when no approval policy applies. Trellis still enforces the repository review policy. If GitHub reports a decision, it must be `APPROVED`. A missing field or API error keeps the run pending.
+- Trellis checks the current revision and records a point-in-time result. Reverify changed commits through the council. Without repository enforcement, someone with merge permission can still merge outside Trellis.
+
+### Review policy for different team sizes
+
+The trusted host reads the committed `.trellis/garden.yaml` from the PR base revision returned by GitHub. Fetch that commit first. Missing objects, invalid configuration and disabling CI stop completion. A proposed policy edit cannot reduce the requirements of its own PR. The default remains the two designated logins above. Use a separate commit on the trusted base to opt into a different mode.
+
+```yaml
+review_policy:
+  mode: multi_role
+  require_ci: true
+  roles:
+    codeowner: [alice, bob, carol]
+    security: [bob, dave, erin]
+```
+
+- **multi_role** needs two different eligible humans. An overlapping pool member can fill one role.
+- **single_reviewer** needs one current human peer approval. Set only the mode and optionally `require_ci: true`.
+- **solo** requires explicit local sign-off after the PR checks pass. Set `owner` under `review_policy` or supply the trusted code-owner login. Run `next`, have that person review the exact change and explicitly authorize the displayed `approve --commit` command. Then repeat `resume --pr`. A local name records an operator attestation. The trusted host is responsible for authenticating the operator. A changed base or head needs fresh sign-off.
+
+Keep CI, the three independent reviews per ticket, runtime proof and checkout checks in every mode. To use an SSH alias, set both `TRELLIS_GITHUB_SSH_ALIAS` and `TRELLIS_GITHUB_REPOSITORY` (owner/repo) on the trusted host. Only use a verified alias pointing to GitHub.com.
+
+### Address feedback on the linked PR
+
+When intentionally updating the same branch, commit the correction, update the linked PR, then run `trellis-run resume --run <id> --pr <number> --reverify <full-head-sha>`. The head must be a clean descendant of the previously reviewed commit and match the remote PR. The frozen specification, ticket graph and checkout identity must remain intact. Verify each ticket on its scoped commit range. For example, if A changed, then B, then a correction to A, verify the correction from B to the final commit. Verify B again using the range from A to B. A ticket checked at an earlier commit must have identical content and file modes for its verified paths at the new head. Together the fresh scope receipts must cover every file changed since the previous PR revision. For every ticket, check runtime behavior in the integrated checkout and include its full `commit_sha`, `spec_hash` and a nonempty `observation` in the G3 result. Reverification restarts every ticket, including human ticket clearance, and needs fresh behavioral evidence, council decisions, approvals and CI. A dirty or unexplained change still stops the run. If a saved PR link, feedback range or owner approval disagrees with the run history, stop for inspection. If the retry budget is exhausted, inputs change or a checkout is replaced, start a fresh run and link the existing PR.
+
+Update both the runner and any vendored recipe together. Keep an existing run on its original recipe and binary. Start a new run for the revised approval flow.
+
+### What reviewers should see
+
+Show the behavior, how to check it and any remaining risks. A UI change might include a short recording or paired screenshots with sensitive data removed. For a CLI change, compare the prompts before and after. Keep handoffs, tickets, reviewer outputs, logs, hashes and receipts private and outside the PR.
 
 ---
 
@@ -111,3 +162,47 @@ trellis-retro capture --source human-pr-review --summary "Handler skipped tenant
 ```
 
 Periodically run **`/run-retro`** (or `trellis-retro digest --target . --since 14d` / `/run-recipe retro-weeding`) to aggregate all 4 streams (observations, verdicts/audits, git churn/reverts, and guardrail retirement scorecards) and graduate approved weeds.
+
+## Installed verification
+
+The CLI includes canonical handoff, ticket and verdict schemas. For `blast-radius` and `decision-coverage`, pass `--schemas schemas` if you relied on the former implicit local directory. Those rules apply in addition to the compiled contracts. A factory target still checks its own schemas against tickets and handoffs supplied from other checkouts. Omit `--factory` for a standalone garden. An explicitly empty factory argument fails verification. Keep the supplied binaries and recipes together. Maintainers can regenerate compiled inputs with `./bin/go generate ./cmd/trellis-run` after editing schemas.
+
+Tier 1 verifies a clean committed checkout and validates the declared integrity and scope receipts. Tier 2 and infrastructure use the four native checks below. The infrastructure recipe also binds a secret scan of the same revisions into G4. Its runtime step, apply approval and post-apply smoke test remain separate. Run plan checks where applicable.
+
+On the first Tier 2, Tier 3 or infrastructure run, each successful G3 ticket receipt must include the frozen `spec_hash`, the full `commit_sha` from the verified ticket checkout and an `observation` describing the actual result. These fields accompany the run, stage, step, ticket, attempt, gate and status fields. On PR feedback, observe the integrated revision instead. A successful process exit or status alone cannot close a ticket.
+
+The runner saves Tier 1 gate results with the run and checks them again before accepting review. Changing the checkout, head, base or saved results requires fresh proof.
+
+For infrastructure, perform the authorized apply outside the runner. The runtime verifier must then report a read-only observation of the applied revision. For interactive runs, write one JSON object at the path shown by `next`. In exec mode return the same JSON on standard output. Replace each placeholder with the current run's values and the actual observation.
+
+```json
+{
+  "run_id": "<run>",
+  "stage_id": "post_apply_smoke",
+  "spec_hash": "<frozen spec hash>",
+  "commit_sha": "<approved full commit>",
+  "gate_id": "G3_behavioral_evidence",
+  "status": "VERIFIED",
+  "observation": "<what was checked and the observed result>"
+}
+```
+
+The runner checks the binding and preserves the digest. The verifier is responsible for observing the system and reporting failure when it cannot confirm the result.
+
+For consecutive handoffs, store the entire active set under `.trellis/tickets/<handoff-id>/`. Existing flat layouts still work when no such directory exists. Keep each set complete. Mixed revisions, missing dependencies, duplicate IDs and stale members stop the run. Interactive infrastructure runs reuse a matching prepared draft at the same two planning gates as the heavy recipe.
+
+## Tier 3 ticket verification
+
+Put the trusted matching versions of verify-gate and validate-factory on PATH. The stock heavy recipe runs `verify-gate tier3 --ticket <ticket> --handoff <handoff>` in the ticket checkout. It emits four JSON receipts in order. G1 checks a clean committed checkout, the tracked spec bytes and ticket identity. G2 checks the diff. G4 validates the factory and recipe contracts, ticket schemas, decision coverage and dependencies. G5 enforces scope. The runtime skill must still supply G3 for this exact request. Keep the ordered JSON from the native tools intact. The producer hashes the compact object with the final receipt_sha256 value set to the empty string. Reordering fields or changing values invalidates that digest. The runner verifies each embedded digest, the assigned revision pair, and the ticket and handoff bytes. These hashes check consistency and do not authenticate the producer. Retain the project's own test suite and race checks as separate evidence.
+
+The default base is `origin/main`. Use `--base` for a direct check. For a sequential stack, the trusted coordinator can set `TRELLIS_SLICE_BASE` and `TRELLIS_SLICE_HEAD` to the assigned base and head commit IDs for the duration of one ticket’s verification. Do not share one pair across concurrent tickets. The base must be a distinct ancestor of HEAD. Never derive it from the current branch tip alone. Use `TRELLIS_FACTORY_ROOT` or `--factory` for a separate trusted factory checkout containing schemas and recipes. Without an explicit root a garden uses the compiled contracts. For a factory change, G4 validates both the trusted contracts and the target checkout. A tracked plugin manifest and recipe schema together at either revision identify a factory. When supplied, a separate factory root must also pass strict validation. An invalid contract fails the gate. An unavailable validator leaves it inconclusive. G4 records whether the factory root was the target itself. Prefer a separate trusted checkout for factory changes.
+
+### Keeping Tier 3 verification valid
+
+Keep each checkout at the verified commit and keep the coordinator handoff unchanged until review ends. If the build omits a worktree, the coordinator is the verified checkout. Use separate linked worktrees when tickets advance to different commits. Changing the next ticket’s base and head does not change the earlier ticket’s assignment.
+
+Trellis checks the commit and working tree when it receives the native verification results, before accepting runtime evidence (G3), and when replaying prior results. A new commit or a local edit stops progress. A stale ticket cannot unlock its dependents or clear PR review. The runner also rejects checkout states where Git can hide changes with `assume-unchanged` or `skip-worktree` flags. Use a clean, full checkout for verification. Initialize every recorded submodule at its pinned commit and keep it there until review ends. G1 records filesystem identities for the worktree, Git directory and submodules, including the Git HEAD file. Moving or recreating the checkout, redirecting a symlink or rewriting HEAD requires fresh verification even at the same commit. Run outside hooks that override the repository or index with variables such as GIT_DIR or GIT_INDEX_FILE. Use matching runner and gate versions. Start a fresh run for older receipts without this digest. Git-ignored inputs and external services still require separate controls.
+
+If verification stops, inspect the checkout and preserve local work. Restore the verified revision and clean state, or verify the changed revision in a new run. Never copy earlier approvals. Keep the assigned ticket visible in the coverage directory as a Markdown or JSON file. A different file with the same ID cannot substitute for it.
+
+Keep the active ticket set in one directory. Keep the matching spec tracked in every ticket checkout. A failed check stops the stream, and an unavailable check exits 2. Inspect the run before continuing. Existing unverified runs need their original binary and checkpoints preserved for recovery.

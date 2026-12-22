@@ -30,8 +30,40 @@
       "type": "string",
       "enum": ["PENDING", "RUNNING", "WAITING_HITL", "FAILED", "COMPLETED"]
     },
+    "solo_request": {
+      "type": "object", "additionalProperties": false,
+      "required": ["owner", "base", "head", "number"],
+      "properties": {
+        "owner": { "type": "string", "minLength": 1 },
+        "base": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "head": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "number": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "pull_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "number", "base", "head"],
+      "properties": {
+        "repository": { "type": "string", "minLength": 3 },
+        "number": { "type": "integer", "minimum": 1 },
+        "base": { "type": "string", "minLength": 1 },
+        "head": { "type": "string", "pattern": "^[a-f0-9]{40}$" }
+      }
+    },
+    "prepared_spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+      }
+    },
     "frozen_spec_hash": { "type": "string" },
     "head_commit_sha": { "type": "string" },
+    "feedback_base": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "feedback_head": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
     "approvals": {
       "type": "object",
       "additionalProperties": {
@@ -42,9 +74,14 @@
           "approver": { "type": "string" },
           "approved_at": { "type": "string" },
           "commit_sha": { "type": "string" },
+          "base_sha": { "type": "string" },
           "note": { "type": "string" }
         }
       }
+    },
+    "stage_evidence": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
     },
     "stage_completions": {
       "type": "object",
@@ -62,6 +99,50 @@
       "type": "object",
       "additionalProperties": { "type": "string" }
     },
+    "recipe_sha256": { "type": "string" },
+    "reviews": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["cycle", "target"],
+        "properties": {
+          "cycle": { "type": "integer", "minimum": 1, "maximum": 3 },
+          "target": { "type": "string" },
+          "accepted": { "type": "string" },
+          "outcome": { "enum": ["CHALLENGE", "PASS"] },
+          "confirmed": { "type": "object", "additionalProperties": { "type": "string" } }
+        }
+      }
+    },
+    "frontiers": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["items", "plan", "plan_sha256"],
+        "properties": {
+          "pending_ticket": { "type": "string" },
+          "plan": { "type": "object" },
+          "plan_sha256": { "type": "string" },
+          "items": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "required": ["step", "attempt", "status"],
+              "properties": {
+                "ticket": { "type": "object" },
+                "step": { "type": "integer", "minimum": 0 },
+                "attempt": { "type": "integer", "minimum": 1 },
+                "status": { "type": "string" },
+                "worktree": { "type": "string" },
+                "results": { "type": "array", "items": { "type": "object", "required": ["path", "sha256"] } },
+                "retries": { "type": "object" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "post_check_in_flight": { "type": "string" },
     "last_message": { "type": "string" },
     "updated_at": { "type": "string", "minLength": 10 }
   }
