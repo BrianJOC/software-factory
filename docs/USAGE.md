@@ -169,6 +169,8 @@ The CLI includes canonical handoff, ticket and verdict schemas. For `blast-radiu
 
 Tier 1 verifies a clean committed checkout and validates the declared integrity and scope receipts. Tier 2 and infrastructure use the four native checks below. The infrastructure recipe also binds a secret scan of the same revisions into G4. Its runtime step, apply approval and post-apply smoke test remain separate. Run plan checks where applicable.
 
+On the first Tier 2, Tier 3 or infrastructure run, each successful G3 ticket receipt must include the frozen `spec_hash`, the full `commit_sha` from the verified ticket checkout and an `observation` describing the actual result. These fields accompany the run, stage, step, ticket, attempt, gate and status fields. On PR feedback, observe the integrated revision instead. A successful process exit or status alone cannot close a ticket.
+
 The runner saves Tier 1 gate results with the run and checks them again before accepting review. Changing the checkout, head, base or saved results requires fresh proof.
 
 For infrastructure, perform the authorized apply outside the runner. The runtime verifier must then report a read-only observation of the applied revision. For interactive runs, write one JSON object at the path shown by `next`. In exec mode return the same JSON on standard output. Replace each placeholder with the current run's values and the actual observation.
