@@ -127,7 +127,7 @@ func TestGardenPlanningTier2Swap(t *testing.T) {
 
 func TestGardenPlanningMembers(t *testing.T) {
 	installTools(t)
-	for _, kind := range []string{"hidden", "redirected", "standalone"} {
+	for _, kind := range []string{"hidden", "redirected", "standalone", "archive", "external-link", "external-dir"} {
 		t.Run(kind, func(t *testing.T) {
 			g := freshGarden(t)
 			h := handRel
@@ -136,6 +136,26 @@ func TestGardenPlanningMembers(t *testing.T) {
 			g.file(first, strings.Replace(gardenTicket, "dependencies: []", "dependencies:\n  - target_id: tr-other1\n    type: blocks", 1))
 			var list string
 			switch kind {
+			case "archive", "external-link", "external-dir":
+				h = "handoff.yaml"
+				g.file(h, gardenHandoff)
+				list = handDir + "archive/tr-demo01.md"
+				if kind == "archive" {
+					g.file(list, gardenTicket)
+					break
+				}
+				dir := t.TempDir()
+				target := filepath.Join(dir, "tr-demo01.md")
+				testFile(t, target, gardenTicket)
+				link := handDir + "tr-old.md"
+				list = link
+				if kind == "external-dir" {
+					link, target = handDir + "archive", dir
+					list = link + "/tr-demo01.md"
+				}
+				if err := os.Symlink(target, filepath.Join(g.root, link)); err != nil {
+					t.Fatal(err)
+				}
 			case "hidden":
 				g.file(handDir+".draft.md", other)
 				list = first + "," + handDir + ".draft.md"

@@ -75,13 +75,21 @@ func checkActiveMembership(handoff, id string, inputs, files []string) error {
 		if err != nil {
 			return err
 		}
-		// A path may denote the root, a handoff subdirectory, or a member.
-		for i := 0; i < 3; i++ {
-			if filepath.Base(dir) == "tickets" {
-				roots[dir] = true
-				break
+		// A nested archive can have any depth. Include the spelling the
+		// caller supplied so a symlink cannot hide its enclosing ticket set.
+		original, err := filepath.Abs(input)
+		if err != nil {
+			return err
+		}
+		for _, path := range []string{original, dir} {
+			for at := path; at != filepath.Dir(at); at = filepath.Dir(at) {
+				if filepath.Base(at) == "tickets" {
+					roots[at] = true
+				}
+				if filepath.Base(at) == ".trellis" {
+					break
+				}
 			}
-			dir = filepath.Dir(dir)
 		}
 	}
 	for root := range roots {
