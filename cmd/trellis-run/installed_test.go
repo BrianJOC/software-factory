@@ -356,11 +356,13 @@ func TestGardenInstalledFactoryScope(t *testing.T) {
 			args = append(args, "--factory", abs)
 		}
 		g.file(ticketRel, gardenTicket)
-		for _, path := range []string{".", link + "/.."} {
-			out := external.cmd(2, "verify-gate", append(args, "--repo", path)...)
-			if !strings.Contains(out, "content_hash") {
-				t.Fatal(out)
-			}
+		out := external.cmd(2, "verify-gate", args...)
+		if !strings.Contains(out, "content_hash") {
+			t.Fatal(out)
+		}
+		redirected := external.cmd(2, "verify-gate", append(args, "--repo", link+"/..")...)
+		if !strings.Contains(redirected, "content_hash") {
+			t.Fatalf("target schema lost through repo path: %s", redirected)
 		}
 		g.file(ticketRel, strings.Replace(gardenTicket, "external_refs:", "content_hash: \"sha256:"+strings.Repeat("a", 64)+"\"\nexternal_refs:", 1))
 		external.cmd(0, "verify-gate", args...)
