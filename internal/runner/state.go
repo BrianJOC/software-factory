@@ -54,6 +54,7 @@ type PhaseState struct {
 	FrozenSpecHash    string                    `json:"frozen_spec_hash,omitempty"`
 	HeadCommitSHA     string                    `json:"head_commit_sha,omitempty"`
 	Approvals         map[string]ApprovalRecord `json:"approvals"`
+	StageEvidence     map[string]string         `json:"stage_evidence,omitempty"`
 	StageCompletions  map[string]string         `json:"stage_completions,omitempty"`
 	RetryCounts       map[string]int            `json:"retry_counts"`
 	CompletedStages   []string                  `json:"completed_stages"`

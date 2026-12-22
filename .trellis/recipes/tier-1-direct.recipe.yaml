@@ -28,7 +28,7 @@ stages:
 
   - id: "verify_diff"
     kind: "deterministic_gate"
-    command: "verify-gate diff-integrity --base origin/main --head HEAD --out .trellis/tmp/diff-integrity.receipt.json"
+    command: "verify-gate provenance --base origin/main --out .trellis/tmp/provenance.receipt.json && verify-gate diff-integrity --base origin/main --head HEAD --out .trellis/tmp/diff-integrity.receipt.json"
     execution_boundary: "out_of_band"
     required_gates: ["G1_provenance", "G2_test_integrity"]
     goal_gate: true

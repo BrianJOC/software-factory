@@ -50,21 +50,32 @@ func (m *mockExecutor) RunGate(repoDir, command string) (int, string, error) {
 	if m.failGateOn > 0 && m.gateCalls == m.failGateOn {
 		return 1, "gate failed once", nil
 	}
+	if strings.Contains(command, "--out .trellis/tmp/") {
+		dec := json.NewDecoder(strings.NewReader(nativeFixture(repoDir, "tr-0001", "")))
+		var raw [4]json.RawMessage
+		for i := range raw {
+			if err := dec.Decode(&raw[i]); err != nil {
+				return 2, "", err
+			}
+		}
+		if strings.Contains(command, "verify-gate provenance ") {
+			return 0, string(raw[0]) + "\n" + string(raw[1]), nil
+		}
+		return 0, string(raw[3]), nil
+	}
 	if strings.Contains(command, "verify-gate tier3 ") && !m.partial {
 		id := "tr-0001"
+		if strings.Contains(command, "tkt-hitl.md") {
+			id = "tkt-hitl"
+		}
 		if strings.Contains(command, "tr-0002.md") {
 			id = "tr-0002"
 		}
 		return 0, nativeFixture(repoDir, id, ""), nil
 	}
-	if strings.Contains(command, "diff-integrity") || strings.Contains(command, "verify-gate tier3 ") {
+	if m.partial && strings.Contains(command, "verify-gate tier3 ") {
 		receipts := `{"gate_id":"G2_test_integrity","status":"VERIFIED"}
 {"gate_id":"G5_blast_radius","status":"VERIFIED"}`
-		if !m.partial {
-			receipts += `
-{"gate_id":"G1_provenance","status":"VERIFIED"}
-{"gate_id":"G4_contract_check","status":"VERIFIED"}`
-		}
 		return 0, receipts, nil
 	}
 	return 0, "verified", nil
@@ -260,6 +271,11 @@ func TestTier3FullLifecycleWithHITLPausesAndAuditChain(t *testing.T) {
 func TestGateRetryAndInconclusiveStop(t *testing.T) {
 	tmp := seedRunnerWorkspace(t)
 
+	seedReviewTarget(t, tmp)
+	gitTest(t, tmp, "update-ref", "refs/remotes/origin/main", "HEAD")
+	gitTest(t, tmp, "commit", "-qm", "change", "--allow-empty")
+	t.Setenv("TRELLIS_SLICE_HEAD", "")
+	t.Setenv("TRELLIS_SLICE_BASE", gitTest(t, tmp, "rev-parse", "origin/main"))
 	// Fail verify_diff once -> retries implement -> succeeds on 2nd pass
 	retryMock := &mockExecutor{failGateOn: 1}
 	st, err := runner.Start(runner.RunOptions{
@@ -488,6 +504,11 @@ dependencies: []
 		t.Fatal(err)
 	}
 
+	seedReviewTarget(t, tmp)
+	gitTest(t, tmp, "update-ref", "refs/remotes/origin/main", "HEAD")
+	gitTest(t, tmp, "commit", "-qm", "tier two change", "--allow-empty")
+	t.Setenv("TRELLIS_SLICE_HEAD", "")
+	t.Setenv("TRELLIS_SLICE_BASE", gitTest(t, tmp, "rev-parse", "origin/main"))
 	st, err := runner.Start(runner.RunOptions{
 		RepoDir: tmp,
 		RunID:   "t2-skeptic",
@@ -574,6 +595,9 @@ func nativeCheckoutFixture(root, checkout, id, fault string) string {
 	hash := func(b []byte) string { return fmt.Sprintf("sha256:%x", sha256.Sum256(b)) }
 	ticket, _ := os.ReadFile(filepath.Join(root, ".trellis/tickets", id+".md"))
 	handoff, _ := os.ReadFile(filepath.Join(root, ".trellis/handoffs/HND-2026-0001.yaml"))
+	if id == "tkt-hitl" {
+		handoff, _ = os.ReadFile(filepath.Join(root, ".trellis/handoffs/handoff.yaml"))
+	}
 	base, head := os.Getenv("TRELLIS_SLICE_BASE"), os.Getenv("TRELLIS_SLICE_HEAD")
 	if base == "" {
 		base = strings.Repeat("1", 40)
@@ -792,7 +816,11 @@ func TestTier3NativePinnedInputs(t *testing.T) {
 				t.Setenv("TRELLIS_SLICE_BASE", "")
 			}
 			if tc.name == "substitute-all" || tc.name == "custom-switch" {
-				_, e.stream, _ = (&mockExecutor{}).RunGate(dir, "verify-gate diff-integrity")
+				// Generic producers report status only. A native command must provide the full receipts.
+				e.stream = `{"gate_id":"G1_provenance","status":"VERIFIED"}
+{"gate_id":"G2_test_integrity","status":"VERIFIED"}
+{"gate_id":"G4_contract_check","status":"VERIFIED"}
+{"gate_id":"G5_blast_radius","status":"VERIFIED"}`
 			}
 			command := "verify-gate tier3 --ticket $" + "{slice.path} --handoff .trellis/handoffs/handoff.yaml"
 			if tc.name == "custom-switch" {

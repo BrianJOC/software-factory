@@ -141,6 +141,10 @@ func ComputeNextAction(repoDir, runID string) (NextAction, error) {
 		}
 		na.Instructions = fmt.Sprintf("Execute skill %q using isolation=%s. When finished, run complete-stage and resume.", skill, na.SubagentIsolation)
 
+		if hasKey(stage, "required_gates") {
+			na.Instructions += fmt.Sprintf(" Save the verified G3 observation in %s before completion. Include run_id, stage_id, spec_hash, commit_sha, gate_id, status and observation.", stageProofPath(&st, stage, ""))
+		}
+
 	case "parallel_ready_frontier":
 		na.SubagentIsolation = "isolated_worktree_per_slice"
 		na.Action = "resume"

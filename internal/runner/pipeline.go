@@ -292,6 +292,17 @@ var commitID = regexp.MustCompile("^[0-9a-f]{40}$")
 func (p *pipeline) checkReceiptInputs(r StepResult, m map[string]any) error {
 	details, _ := m["details"].(map[string]any)
 	switch str(m, "check") {
+	case "contract-check":
+		idx := findStageIndex(p.steps, r.StepID)
+		if idx < 0 {
+			return fmt.Errorf("unknown contract step")
+		}
+		if p.st.RecipeID == "infra-change" || slices.Contains(strings.Fields(str(p.steps[idx], "command")), "--secrets") {
+			guard, _ := details["secret_guard"].(map[string]any)
+			if str(guard, "check") != "secret-guard" || str(guard, "overall_status") != "VERIFIED" || guard["exit_code"] != json.Number("0") || str(guard, "commit_sha") != str(m, "commit_sha") || str(guard, "base_sha") != str(m, "base_sha") || str(guard, "receipt_sha256") == "" {
+				return fmt.Errorf("missing or stale secret scan")
+			}
+		}
 	case "blast-radius":
 		if str(details, "ticket_id") != r.TicketID {
 			return fmt.Errorf("scope ticket differs from assigned ticket")

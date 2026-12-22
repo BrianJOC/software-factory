@@ -252,6 +252,11 @@ func ReportStage(repoDir, runID, stageID, note string, report StepReport) (Phase
 	if st.StageCompletions[stageID] != "" {
 		return st, fmt.Errorf("duplicate completion")
 	}
+	if kind == "agent_skill" && hasKey(stage, "required_gates") {
+		if err := recordStageEvidence(absRepo, &st, stage, nil); err != nil {
+			return st, err
+		}
+	}
 	if kind == "parallel_review" {
 		c, err := prepareCouncil(absRepo, &st, rec, st.CurrentStageIndex, false)
 		if err != nil {
@@ -418,6 +423,9 @@ func Resume(opts RunOptions) (PhaseState, error) {
 					_, _ = AppendAudit(absRepo, st.RunID, "INTERACTIVE_WAIT", stageID, fmt.Sprintf("skill=%s backend=%s", skillName, roleCfg.Backend))
 					return st, nil
 				}
+				if err := checkStageEvidence(absRepo, &st, stage); err != nil {
+					return pauseInconclusive(absRepo, &st, stageID, err.Error())
+				}
 			} else if st.Mode == ModeExec {
 				code, out, err := exec.RunSkill(req, spec)
 				if err != nil || code == 2 {
@@ -428,6 +436,11 @@ func Resume(opts RunOptions) (PhaseState, error) {
 						return st, jerr
 					} else if jumped {
 						continue
+					}
+				}
+				if hasKey(stage, "required_gates") {
+					if err := recordStageEvidence(absRepo, &st, stage, []byte(out)); err != nil {
+						return pauseInconclusive(absRepo, &st, stageID, err.Error())
 					}
 				}
 			}
@@ -473,6 +486,11 @@ func Resume(opts RunOptions) (PhaseState, error) {
 					return st, jerr
 				} else if jumped {
 					continue
+				}
+			}
+			if hasKey(stage, "required_gates") {
+				if err := recordStageEvidence(absRepo, &st, stage, []byte(out)); err != nil {
+					return pauseInconclusive(absRepo, &st, stageID, err.Error())
 				}
 			}
 			st.CompletedStages = append(st.CompletedStages, stageID)

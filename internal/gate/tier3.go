@@ -14,6 +14,7 @@ import (
 // Tier3Inputs pins the same revision pair for all four deterministic gates.
 // An external coordinator may supply an expected head for a linked worktree.
 type Tier3Inputs struct {
+	Secrets                                            bool
 	Repo, Ticket, Handoff, Schemas, Base, ExpectedHead string
 	Factory                                            string
 	ValidateContracts                                  func(root string) int
@@ -97,6 +98,24 @@ func (v Tier3Inputs) factoryTarget(base, head string) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// CheckCheckout binds a direct change to a clean checkout without a spec.
+func CheckCheckout(repo, ref string) Receipt {
+	v := Tier3Inputs{Repo: repo}
+	base := v.git("rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
+	c, err := gitdiff.CleanCheckout(repo, nil)
+	if err != nil {
+		return inconclusiveReceipt("provenance", base, "", err.Error())
+	}
+	if base == "" || base == c.Head || v.git("merge-base", base, c.Head) != base {
+		return inconclusiveReceipt("provenance", base, c.Head, "need a distinct ancestor")
+	}
+	r := Receipt{Check: "provenance", BaseSHA: base, CommitSHA: c.Head, OverallStatus: StatusVerified, Details: map[string]string{"checkout_sha256": c.Identity}}
+	if err := r.Finalize(); err != nil {
+		return inconclusiveReceipt("provenance", base, c.Head, err.Error())
+	}
+	return r
 }
 
 // CheckTier3 stops the stream at the first unavailable or unsuccessful check.
@@ -209,6 +228,13 @@ func CheckTier3(v Tier3Inputs) []Receipt {
 	g4.BaseSHA = base
 	g4.ReceiptID = ""
 	g4.Details = map[string]any{"factory_validation": validation, "target_validation": targetMode, "factory_root_is_target": isFactory && len(roots) == 1, "decision_coverage": g4.Details}
+	if v.Secrets && g4.ExitCode == 0 {
+		scan := CheckSecretGuardFromInputs(v.Repo, base, head, "", false)
+		if scan.ExitCode != 0 {
+			return []Receipt{g1, g2, scan}
+		}
+		g4.Details.(map[string]any)["secret_guard"] = scan
+	}
 	if err := g4.Finalize(); err != nil {
 		return stop("contract-check", err)
 	}

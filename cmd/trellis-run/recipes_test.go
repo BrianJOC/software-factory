@@ -1,0 +1,174 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func (g gardenCLI) direct() {
+	g.t.Helper()
+	if err := os.Rename(filepath.Join(g.root, ticketRel), filepath.Join(g.root, ".trellis/tickets/active.md")); err != nil {
+		g.t.Fatal(err)
+	}
+	g.start("tier-1-direct")
+	if g.state().CurrentStageID == "intake_check" {
+		g.complete("intake_check")
+	}
+	g.complete("implement")
+}
+func (g gardenCLI) infra() {
+	g.start("infra-change")
+	g.approve("handoff_approval")
+	if g.state().CurrentStageID == "spec_and_adr" {
+		g.complete("spec_and_adr")
+	}
+	g.approve("architecture_approval")
+	g.complete("slice_graph")
+	g.work("build")
+}
+func (g gardenCLI) passCouncil() {
+	g.t.Helper()
+	n := g.next()
+	if len(n.ReviewRequests) != 3 {
+		g.t.Fatal("review requests", g.state().LastMessage)
+	}
+	for _, r := range n.ReviewRequests {
+		v := makeVerdict(g.t, filepath.Join(g.root, r.PacketPath), r.Skill, "PASS")
+		raw, err := json.Marshal(v)
+		if err != nil {
+			g.t.Fatal(err)
+		}
+		g.file(r.VerdictPath, string(raw))
+	}
+	g.complete(n.StageID)
+}
+
+func TestGardenRecipes(t *testing.T) {
+	installTools(t)
+	t.Run("direct", func(t *testing.T) {
+		g := freshGarden(t)
+		g.direct()
+		g.stage("principles_review")
+		if raw, err := os.ReadFile(filepath.Join(g.root, ".trellis/tmp/provenance.receipt.json")); err != nil || !strings.Contains(string(raw), "checkout_sha256") {
+			t.Fatal("no checkout proof", err)
+		}
+	})
+	t.Run("missing", func(t *testing.T) {
+		g := freshGarden(t)
+		recipe := "only.yaml"
+		g.file(recipe, probeHeader+`  - id: "missing"
+    kind: "deterministic_gate"
+    command: "true"
+    required_gates: ["G1_provenance"]
+`)
+		gitTest(t, g.root, "add", recipe)
+		gitTest(t, g.root, "commit", "-qm", "missing proof")
+		g.start(recipe)
+		if g.state().Status != "WAITING_HITL" || !strings.Contains(g.state().LastMessage, "INCONCLUSIVE") {
+			t.Fatal("zero exit accepted missing proof", g.state().LastMessage)
+		}
+	})
+	t.Run("standard", func(t *testing.T) {
+		g := freshGarden(t)
+		g.start("tier-2-standard")
+		g.approve("spec_approval_gate")
+		g.complete("slice_graph")
+		g.work("code")
+		g.work("runtime_proof")
+		if len(g.next().ReviewRequests) != 3 {
+			t.Fatal(g.state().LastMessage)
+		}
+	})
+	t.Run("infra", func(t *testing.T) {
+		g := freshGarden(t)
+		g.infra()
+		g.work("verify_pre_apply")
+		if len(g.next().ReviewRequests) != 3 {
+			t.Fatal(g.state().LastMessage)
+		}
+		dir := filepath.Join(g.root, ".trellis/runs/garden/evidence/implement_slices/tr-demo01/1")
+		paths, _ := filepath.Glob(filepath.Join(dir, "*G4*.receipt"))
+		if len(paths) != 1 {
+			t.Fatal(paths)
+		}
+		b, err := os.ReadFile(paths[0])
+		if err != nil || !strings.Contains(string(b), "secret-guard") {
+			t.Fatal("missing secret check", err)
+		}
+	})
+	t.Run("state-file", func(t *testing.T) {
+		g := freshGarden(t)
+		g.file("sample.tfstate", "{}")
+		gitTest(t, g.root, "add", "-f", "sample.tfstate")
+		gitTest(t, g.root, "commit", "-qm", "synthetic state")
+		g.file(ticketRel, strings.Replace(gardenTicket, `- "check.py"`, `- "check.py"
+    - "sample.tfstate"`, 1))
+		g.file(handRel, strings.Replace(gardenHandoff, "max_files_per_slice: 1", "max_files_per_slice: 2", 1))
+		g.infra()
+		n := g.next()
+		if len(n.WorkItems) != 1 || n.WorkItems[0].StepID != "build" || n.WorkItems[0].Attempt != 2 {
+			t.Fatal("expected retry after forbidden file", g.state().LastMessage)
+		}
+		out := g.cmd(1, "verify-gate", "tier3", "--secrets", "--ticket", ticketRel, "--handoff", handRel)
+		if !strings.Contains(out, "secret-guard") {
+			t.Fatal(out)
+		}
+	})
+}
+
+func TestGardenRecipesCheckpoints(t *testing.T) {
+	installTools(t)
+	t.Run("direct-drift", func(t *testing.T) {
+		g := freshGarden(t)
+		g.direct()
+		g.stage("principles_review")
+		g.change("new version after gates")
+		if g.next().Action != "inspect" {
+			t.Error("stale gate stream accepted")
+		}
+		g.cmd(1, "trellis-run", "complete-stage", "--run", "garden", "--stage", "principles_review")
+		g.cli("resume")
+		if g.state().Status == "COMPLETED" {
+			t.Fatal("unverified change completed")
+		}
+	})
+	t.Run("smoke", func(t *testing.T) {
+		g := freshGarden(t)
+		g.infra()
+		g.work("verify_pre_apply")
+		g.passCouncil()
+		g.approve("apply_approval")
+		g.stage("post_apply_smoke")
+		reject := func() {
+			t.Helper()
+			g.cmd(1, "trellis-run", "complete-stage", "--run", "garden", "--stage", "post_apply_smoke")
+		}
+		reject()
+		const path = ".trellis/runs/garden/evidence/post_apply_smoke/result.json"
+		smoke := func(head string) {
+			g.file(path, fmt.Sprintf(`{"gate_id":"G3_behavioral_evidence","status":"VERIFIED","run_id":"garden","stage_id":"post_apply_smoke","spec_hash":%q,"commit_sha":%q,"observation":"read-only check returned fixture version"}`, g.state().FrozenSpecHash, head))
+		}
+		smoke(strings.Repeat("0", 40))
+		reject()
+		smoke(gitTest(t, g.root, "rev-parse", "HEAD"))
+		g.cli("complete-stage", "--stage", "post_apply_smoke")
+		raw, err := os.ReadFile(filepath.Join(g.root, path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.file(path, "{}")
+		g.cli("resume")
+		if g.state().Status == "COMPLETED" {
+			t.Fatal("replaced evidence completed")
+		}
+		g.file(path, string(raw))
+		g.cli("resume")
+		if g.state().Status != "COMPLETED" {
+			t.Fatal(g.state().LastMessage)
+		}
+	})
+}

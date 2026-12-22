@@ -307,6 +307,9 @@ func checkPriorSteps(repo string, st *PhaseState, rec parsedRecipe) error {
 		}
 	}
 	for _, stage := range rec.Stages[:st.CurrentStageIndex] {
+		if err := checkStageEvidence(repo, st, stage); err != nil {
+			return err
+		}
 		if str(stage, "kind") != "parallel_ready_frontier" {
 			continue
 		}

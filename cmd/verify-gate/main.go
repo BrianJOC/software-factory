@@ -33,6 +33,7 @@ func run(args []string) int {
 		fs := flag.NewFlagSet("tier3", flag.ContinueOnError)
 		repo := fs.String("repo", ".", "clean ticket checkout")
 		base := fs.String("base", os.Getenv("TRELLIS_SLICE_BASE"), "trusted slice base, defaults to origin/main")
+		secrets := fs.Bool("secrets", false, "include secret-guard in the contract check")
 		root := fs.String("factory", os.Getenv("TRELLIS_FACTORY_ROOT"), "factory root containing contracts and schemas")
 		ticket := fs.String("ticket", "", "assigned ticket path")
 		handoff := fs.String("handoff", "", "active handoff path")
@@ -48,7 +49,7 @@ func run(args []string) int {
 		}
 		checks := gate.CheckTier3(gate.Tier3Inputs{
 			Repo: *repo, Ticket: *ticket, Handoff: *handoff, Base: *base,
-			ExpectedHead: os.Getenv("TRELLIS_SLICE_HEAD"), Schemas: schemas, Factory: *root,
+			ExpectedHead: os.Getenv("TRELLIS_SLICE_HEAD"), Schemas: schemas, Factory: *root, Secrets: *secrets,
 			ValidateContracts: func(dir string) int {
 				cmd := exec.Command("validate-factory", "--root", dir, "--strict", "--check-recipes")
 				if err := cmd.Run(); err != nil {
@@ -73,6 +74,16 @@ func run(args []string) int {
 			return gate.ExitInconclusive
 		}
 		return gate.ExitVerified
+	case "provenance":
+		fs := flag.NewFlagSet("provenance", flag.ContinueOnError)
+		repo := fs.String("repo", ".", "repository checkout")
+		base := fs.String("base", "origin/main", "ancestor commit")
+		out := fs.String("out", "", "output receipt")
+		if fs.Parse(rest) != nil || fs.NArg() != 0 {
+			return gate.ExitInconclusive
+		}
+		outPath = *out
+		receipt = gate.CheckCheckout(*repo, *base)
 	case "diff-integrity":
 		fs := flag.NewFlagSet("diff-integrity", flag.ContinueOnError)
 		repo := fs.String("repo", ".", "git repository directory")
@@ -255,5 +266,5 @@ func run(args []string) int {
 }
 
 func printUsage() {
-	fmt.Fprintln(os.Stderr, "Usage: verify-gate <tier3|diff-integrity|blast-radius|decision-coverage|secret-guard|redact|plan-guard|assumption-graph> [flags]")
+	fmt.Fprintln(os.Stderr, "Usage: verify-gate <tier3|provenance|diff-integrity|blast-radius|decision-coverage|secret-guard|redact|plan-guard|assumption-graph> [flags]")
 }
