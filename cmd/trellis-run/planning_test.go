@@ -171,3 +171,29 @@ func TestGardenPlanningFlatMembers(t *testing.T) {
 	g.file(".trellis/tickets/tr-other1.md", other)
 	g.cmd(0, "verify-gate", "decision-coverage", "--handoff", handRel, "--tickets", ticketRel+",.trellis/tickets/tr-other1.md")
 }
+
+func TestGardenPlanningWorkingDirectory(t *testing.T) {
+	installTools(t)
+	for _, kind := range []string{"mixed", "explicit", "root", "scoped"} {
+		t.Run(kind, func(t *testing.T) {
+			g := freshGarden(t)
+			g.file("handoff.yaml", gardenHandoff)
+			parent := "HND-2026-0042"
+			other := strings.ReplaceAll(gardenTicket, "tr-demo01", "tr-other1")
+			g.file(ticketRel, other)
+			g.file(handDir+"tr-demo01.md", strings.Replace(gardenTicket, "dependencies: []", "dependencies:\n  - target_id: tr-other1\n    type: blocks", 1))
+			sub := gardenCLI{t, filepath.Join(g.root, ".trellis/tickets")}
+			switch kind {
+			case "mixed":
+				sub.cmd(2, "verify-gate", "decision-coverage", "--handoff", "../../handoff.yaml", "--tickets", ".,"+parent)
+			case "explicit":
+				sub.cmd(2, "verify-gate", "decision-coverage", "--handoff", "../../handoff.yaml", "--tickets", "tr-demo01.md,"+parent+"/tr-demo01.md")
+			case "root":
+				sub.cmd(1, "verify-gate", "decision-coverage", "--handoff", "../../handoff.yaml", "--tickets", ".")
+			case "scoped":
+				g.file(handDir+"tr-other1.md", other)
+				sub.cmd(0, "verify-gate", "decision-coverage", "--handoff", "../../handoff.yaml", "--tickets", ".")
+			}
+		})
+	}
+}

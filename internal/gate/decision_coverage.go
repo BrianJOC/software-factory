@@ -48,15 +48,34 @@ func scopedTickets(root, id string) (string, error) {
 	return dir, nil
 }
 
+// Resolve before cleaning so parent traversal follows the filesystem.
+// Use the absolute location only for discovery. Check membership using the
+// original input, including the original filename and any symlink.
+func ticketLocation(path string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Abs(resolved)
+}
+
 // A standalone handoff can live outside .trellis. Discover any selected
 // ticket set from both the handoff location and the supplied ticket paths.
 func checkActiveMembership(handoff, id string, inputs, files []string) error {
 	roots := map[string]bool{}
-	if dir := filepath.Dir(handoff); filepath.Base(dir) == "handoffs" {
+	abs, err := filepath.Abs(handoff)
+	if err != nil {
+		return err
+	}
+	if dir := filepath.Dir(abs); filepath.Base(dir) == "handoffs" {
 		roots[filepath.Join(filepath.Dir(dir), "tickets")] = true
 	}
 	for _, input := range inputs {
-		dir := filepath.Clean(input)
+		dir, err := ticketLocation(input)
+		if err != nil {
+			return err
+		}
+		// A path may denote the root, a handoff subdirectory, or a member.
 		for i := 0; i < 3; i++ {
 			if filepath.Base(dir) == "tickets" {
 				roots[dir] = true
@@ -136,11 +155,15 @@ func CheckDecisionCoverage(handoffPath string, ticketInputs []string, schemaDir,
 
 	spec, _ := handoffMap["specification"].(map[string]any)
 	if len(ticketInputs) == 1 {
-		path, e := scopedTickets(ticketInputs[0], handoffID)
+		location, e := ticketLocation(ticketInputs[0])
 		if e != nil {
 			return inconclusiveReceipt("decision-coverage", "", headSHA, e.Error())
 		}
-		if path != filepath.Clean(ticketInputs[0]) {
+		path, e := scopedTickets(location, handoffID)
+		if e != nil {
+			return inconclusiveReceipt("decision-coverage", "", headSHA, e.Error())
+		}
+		if path != location {
 			ticketInputs = []string{path}
 		}
 	}
