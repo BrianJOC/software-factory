@@ -136,10 +136,16 @@ func (rule reviewPolicy) evaluate(st *PhaseState, p githubPullRequest, approved 
 		st.Solo = &soloRequest{Owner: rule.owner, Base: p.BaseRefOID, Head: p.HeadRefOID, Number: p.Number}
 		return "", fmt.Errorf("owner sign-off required for PR #%d at %s", p.Number, p.HeadRefOID)
 	case "single_reviewer":
+		var peer string
 		for login := range approved {
-			return "peer=" + login, nil
+			if peer == "" || login < peer {
+				peer = login
+			}
 		}
-		return "", fmt.Errorf("one human peer must approve the current PR revision")
+		if peer == "" {
+			return "", fmt.Errorf("one human peer must approve the current PR revision")
+		}
+		return "peer=" + peer, nil
 	case "multi_role":
 		for _, owner := range rule.codeowners {
 			for _, security := range rule.security {
