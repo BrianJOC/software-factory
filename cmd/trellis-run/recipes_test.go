@@ -266,3 +266,32 @@ func TestGardenRecipesInitialObservation(t *testing.T) {
 		})
 	}
 }
+
+func TestGardenRecipesAssignedRuntime(t *testing.T) {
+	installTools(t)
+	g := freshGarden(t)
+	dir := filepath.Join(t.TempDir(), "ticket")
+	gitTest(t, g.root, "worktree", "add", "--detach", dir, "HEAD")
+	g.change("coordinator integration")
+	g.start("tier-3-heavy")
+	g.approve("handoff_approval")
+	g.approve("architecture_approval")
+	g.complete("slice_graph")
+	g.workIn("build", dir)
+	n := g.next()
+	if len(n.WorkItems) != 1 || n.WorkItems[0].StepID != "verify_live_runtime" {
+		t.Fatal(g.state().LastMessage)
+	}
+	w := n.WorkItems[0]
+	// Omitting the optional worktree must retain the original assignment.
+	g.runtimeResult(w, "", gitTest(t, g.root, "rev-parse", "HEAD"), "observed coordinator")
+	complete := []string{"complete-stage", "--run", "garden", "--stage", n.StageID, "--ticket", w.TicketID, "--step", w.StepID, "--attempt", "1"}
+	g.cmd(1, "trellis-run", complete...)
+	assigned := gitTest(t, dir, "rev-parse", "HEAD")
+	g.runtimeResult(w, "", assigned, "check.py contains "+gitTest(t, dir, "show", "HEAD:check.py"))
+	g.cmd(0, "trellis-run", complete...)
+	g.cli("resume")
+	if len(g.next().ReviewRequests) != 3 {
+		t.Fatal(g.state().LastMessage)
+	}
+}

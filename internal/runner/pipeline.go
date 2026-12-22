@@ -350,11 +350,12 @@ func (p *pipeline) checkReceiptInputs(r StepResult, m map[string]any) error {
 
 // Shipped runtime steps observe the verified ticket checkout. After feedback
 // every verifier observes the integrated PR instead of its individual slice.
-func (p *pipeline) runtimeTarget(r StepResult) (string, string) {
+func (p *pipeline) runtimeTarget() (string, string) {
 	if p.st.FeedbackHead != "" {
 		return p.repo, p.st.FeedbackHead
 	}
-	dir := r.Worktree
+	// The work item owns the checkout assignment even when a later report omits it.
+	dir := p.item.Worktree
 	if dir == "" {
 		dir = p.repo
 	}
@@ -372,7 +373,7 @@ func (p *pipeline) checkObservation(r StepResult, id string, g map[string]any) e
 	if id != "G3_behavioral_evidence" || str(g, "status") != "VERIFIED" || !p.requiresObservation() {
 		return nil
 	}
-	_, head := p.runtimeTarget(r)
+	_, head := p.runtimeTarget()
 	if !commitID.MatchString(head) || str(g, "commit_sha") != head || str(g, "spec_hash") != r.SpecHash || strings.TrimSpace(str(g, "observation")) == "" {
 		return fmt.Errorf("missing or stale behavioral observation for the verified commit")
 	}
@@ -539,7 +540,7 @@ func (p *pipeline) execute(r *StepResult) error {
 		req := DispatchRequest{RepoDir: dir, Role: cfg, RoleName: role, SkillName: skill, SkillPath: filepath.Join(p.repo, "skills", skill, "SKILL.md"),
 			Prompt: fmt.Sprintf("Execute %s for ticket %s at %s, stage %s, step %s, attempt %d. Return JSON gate receipts with gate_id and status for %v. Include these fields in each receipt: %s", skill, r.TicketID, p.ticket.Path, r.StageID, r.StepID, r.Attempt, required, identity)}
 		if p.requiresObservation() && slices.Contains(required, "G3_behavioral_evidence") {
-			target, head := p.runtimeTarget(*r)
+			target, head := p.runtimeTarget()
 			req.RepoDir = target
 			req.Prompt = fmt.Sprintf("Observe this checkout. Include commit_sha=%s and a nonempty observation describing the result. ", head) + req.Prompt
 		}
