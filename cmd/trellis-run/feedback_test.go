@@ -260,3 +260,56 @@ func TestGardenFeedbackScopes(t *testing.T) {
 		})
 	}
 }
+
+func TestGardenFeedbackDamagedState(t *testing.T) {
+	installTools(t)
+	g := freshGarden(t)
+	g.reviewed()
+	file, data := prHost(t, g.root)
+	old := gitTest(t, g.root, "rev-parse", "HEAD")
+	testFile(t, file, strings.Replace(data, `"isDraft":false`, `"isDraft":true`, 1))
+	g.cli("resume", "--pr", "42")
+	g.change("first edit")
+	middle := gitTest(t, g.root, "rev-parse", "HEAD")
+	g.change("second edit")
+	head := gitTest(t, g.root, "rev-parse", "HEAD")
+	testFile(t, file, strings.ReplaceAll(data, old, head))
+	g.cli("resume", "--pr", "42", "--reverify", head)
+	g.work("build")
+	g.work("verify_live_runtime")
+	g.council()
+	const path = ".trellis/runs/garden/phase-state.json"
+	raw, err := os.ReadFile(filepath.Join(g.root, path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, damage := range []string{"missing-link", "different-pr", "different-base", "missing-range", "partial-range"} {
+		st := g.state()
+		switch damage {
+		case "missing-link":
+			st.PullRequest = nil
+		case "different-pr":
+			st.PullRequest.Number++
+		case "different-base":
+			st.PullRequest.Base = "other"
+		case "missing-range":
+			st.FeedbackHead = ""
+			st.FeedbackBase = ""
+		case "partial-range":
+			st.FeedbackBase = middle
+		}
+		changed, err := json.Marshal(st)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.file(path, string(changed))
+		if n := g.next(); n.Action != "inspect" || n.ResumeCommand != "" {
+			t.Errorf("%s offered %s", damage, n.Action)
+		}
+		g.file(path, string(raw))
+	}
+	g.cli("resume", "--pr", "42")
+	if g.state().Status != "COMPLETED" {
+		t.Fatal(g.state().LastMessage)
+	}
+}

@@ -198,31 +198,38 @@ func AppendAudit(repoDir, runID, event, stageID, detail string) (AuditEntry, err
 
 // VerifyAuditChain validates the SHA-256 hash chain of audit.jsonl for runID.
 func VerifyAuditChain(repoDir, runID string) (int, error) {
+	entries, err := verifiedAudit(repoDir, runID)
+	return len(entries), err
+}
+
+func verifiedAudit(repoDir, runID string) ([]AuditEntry, error) {
 	logPath := filepath.Join(RunDir(repoDir, runID), "audit.jsonl")
 	raw, err := os.ReadFile(logPath)
 	if err != nil {
-		return 0, fmt.Errorf("read audit.jsonl: %w", err)
+		return nil, fmt.Errorf("read audit.jsonl: %w", err)
 	}
 	lines := nonEmptyLines(string(raw))
+	entries := make([]AuditEntry, 0, len(lines))
 	expectedPrev := "0000000000000000"
 	for i, line := range lines {
 		var e AuditEntry
 		if err := json.Unmarshal([]byte(line), &e); err != nil {
-			return i, fmt.Errorf("audit.jsonl line %d invalid JSON: %w", i+1, err)
+			return entries, fmt.Errorf("audit.jsonl line %d invalid JSON: %w", i+1, err)
 		}
 		if e.Seq != i+1 {
-			return i, fmt.Errorf("audit.jsonl line %d: expected seq %d, got %d", i+1, i+1, e.Seq)
+			return entries, fmt.Errorf("audit.jsonl line %d: expected seq %d, got %d", i+1, i+1, e.Seq)
 		}
 		if e.PrevHash != expectedPrev {
-			return i, fmt.Errorf("audit.jsonl line %d: broken prev_hash chain (got %s, want %s)", i+1, e.PrevHash, expectedPrev)
+			return entries, fmt.Errorf("audit.jsonl line %d: broken prev_hash chain (got %s, want %s)", i+1, e.PrevHash, expectedPrev)
 		}
 		wantHash := computeAuditHash(e)
 		if e.Hash != wantHash {
-			return i, fmt.Errorf("audit.jsonl line %d: hash mismatch (got %s, want %s)", i+1, e.Hash, wantHash)
+			return entries, fmt.Errorf("audit.jsonl line %d: hash mismatch (got %s, want %s)", i+1, e.Hash, wantHash)
 		}
+		entries = append(entries, e)
 		expectedPrev = e.Hash
 	}
-	return len(lines), nil
+	return entries, nil
 }
 
 func computeAuditHash(e AuditEntry) string {
@@ -312,18 +319,11 @@ type ReviewState struct {
 // recordReviewOnce also handles a crash after the audit append and before SaveState.
 // The transition detail includes the cycle so a later retry gets its own event.
 func recordReviewOnce(repo, run, event, stage, detail string) error {
-	if _, err := VerifyAuditChain(repo, run); err != nil {
-		return err
-	}
-	raw, err := os.ReadFile(filepath.Join(RunDir(repo, run), "audit.jsonl"))
+	entries, err := verifiedAudit(repo, run)
 	if err != nil {
 		return err
 	}
-	for _, line := range nonEmptyLines(string(raw)) {
-		var entry AuditEntry
-		if err = json.Unmarshal([]byte(line), &entry); err != nil {
-			return err
-		}
+	for _, entry := range entries {
 		if entry.Event == event && entry.StageID == stage && entry.Detail == detail {
 			return nil
 		}

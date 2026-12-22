@@ -105,3 +105,49 @@ func (p *pipeline) checkFeedbackScope(head string, paths []string) error {
 	}
 	return nil
 }
+
+// The phase checkpoint and the audit record must describe the same PR and
+// sequence of updates. Never infer a new publication from an incomplete link.
+func checkPRHistory(repo string, st *PhaseState) error {
+	entries, err := verifiedAudit(repo, st.RunID)
+	if err != nil {
+		return err
+	}
+	ref := st.PullRequest
+	conflict := fmt.Errorf("linked PR or feedback range differs from audit history")
+	var linked, prior, current string
+	for _, e := range entries {
+		switch e.Event {
+		case "PR_LINKED":
+			if ref == nil || linked != "" || ref.Number <= 0 || ref.Base == "" || ref.Repository == "" {
+				return conflict
+			}
+			prefix := fmt.Sprintf("%s base=%s head=", ref.url(), ref.Base)
+			linked = strings.TrimPrefix(e.Detail, prefix)
+			if !commitID.MatchString(linked) || e.Detail != prefix+linked {
+				return conflict
+			}
+			current = linked
+		case "PR_REVERIFY":
+			if ref == nil || linked == "" {
+				return conflict
+			}
+			prefix := fmt.Sprintf("PR=%d prior=%s next=", ref.Number, current)
+			next, ok := strings.CutPrefix(e.Detail, prefix)
+			if !ok || !commitID.MatchString(next) || next == current {
+				return conflict
+			}
+			prior, current = current, next
+		}
+	}
+	if (ref == nil) != (linked == "") || ref != nil && ref.Head != current {
+		return conflict
+	}
+	if prior == "" {
+		current = ""
+	}
+	if st.FeedbackHead != current || st.FeedbackBase != prior {
+		return conflict
+	}
+	return nil
+}

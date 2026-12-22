@@ -347,6 +347,11 @@ func checkPriorSteps(repo string, st *PhaseState, rec parsedRecipe) error {
 			}
 		}
 	}
+	if st.CurrentStageID == "expert_merge_gate" || st.PullRequest != nil || st.FeedbackHead != "" || st.FeedbackBase != "" {
+		if err := checkPRHistory(repo, st); err != nil {
+			return err
+		}
+	}
 	// Ticket worktrees can remain intact while the coordinator moves.
 	// Only an explicit reverify transition may retire a linked revision.
 	if st.PullRequest != nil || st.FeedbackHead != "" {
