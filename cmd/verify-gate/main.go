@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 
 	"github.com/BrianJOC/software-factory/internal/gate"
@@ -47,16 +46,12 @@ func run(args []string) int {
 		if fs.Parse(rest) != nil || fs.NArg() != 0 || *handoff == "" || *ticket == "" {
 			return gate.ExitInconclusive
 		}
-		schemas := gate.BundledContracts
-		if root != "" {
-			schemas = filepath.Join(root, "schemas")
-		}
 		if *base == "" {
 			*base = "origin/main"
 		}
 		checks := gate.CheckTier3(gate.Tier3Inputs{
 			Repo: *repo, Ticket: *ticket, Handoff: *handoff, Base: *base,
-			ExpectedHead: os.Getenv("TRELLIS_SLICE_HEAD"), Schemas: schemas, Factory: root, Secrets: *secrets,
+			ExpectedHead: os.Getenv("TRELLIS_SLICE_HEAD"), Factory: root, Secrets: *secrets,
 			ValidateContracts: func(dir string) int {
 				cmd := exec.Command("validate-factory", "--root", dir, "--strict", "--check-recipes")
 				if err := cmd.Run(); err != nil {

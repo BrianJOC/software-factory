@@ -357,3 +357,39 @@ func TestGardenInstalledFactoryScope(t *testing.T) {
 		external.cmd(0, "verify-gate", args...)
 	}
 }
+
+func TestGardenInstalledRootTraversal(t *testing.T) {
+	installTools(t)
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"factory", "schemas"} {
+		for _, missing := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/missing-%t", kind, missing), func(t *testing.T) {
+				g := freshGarden(t)
+				args := []string{"tier3", "--handoff", handRel, "--ticket", ticketRel, "--factory"}
+				dir := root
+				if kind == "schemas" {
+					args = []string{"decision-coverage", "--handoff", handRel, "--tickets", ticketRel, "--schemas"}
+					dir = filepath.Join(root, "schemas")
+				}
+				if missing {
+					g.cmd(2, "verify-gate", append(args, dir+"/absent-component/..")...)
+					return
+				}
+				// The real parent of the link target contains the contracts.
+				// The lexical parent of the link is a new empty directory.
+				link := filepath.Join(t.TempDir(), "child")
+				if err := os.Symlink(filepath.Join(root, "schemas"), link); err != nil {
+					t.Fatal(err)
+				}
+				path := link + "/.."
+				if kind == "schemas" {
+					path += "/schemas"
+				}
+				g.cmd(0, "verify-gate", append(args, path)...)
+			})
+		}
+	}
+}

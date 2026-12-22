@@ -123,13 +123,22 @@ func CheckCheckout(repo, ref string) Receipt {
 
 // CheckTier3 stops the stream at the first unavailable or unsuccessful check.
 func CheckTier3(v Tier3Inputs) []Receipt {
-	if v.Schemas == "" {
-		v.Schemas = BundledContracts
-	}
 	base := v.git("rev-parse", "--verify", "--end-of-options", v.Base+"^{commit}")
 	head := v.git("rev-parse", "--verify", "HEAD^{commit}")
 	stop := func(check string, err error) []Receipt {
 		return []Receipt{inconclusiveReceipt(check, base, head, err.Error())}
+	}
+	// Resolve the supplied path before Join can discard a missing component
+	// or change the meaning of a symlink followed by a parent traversal.
+	if v.Factory != "" {
+		root, err := filepath.EvalSymlinks(v.Factory)
+		if err != nil {
+			return stop("provenance", err)
+		}
+		v.Factory = root
+		v.Schemas = filepath.Join(root, "schemas")
+	} else if v.Schemas == "" {
+		v.Schemas = BundledContracts
 	}
 	details, err := v.provenance(base, head)
 	if err != nil {

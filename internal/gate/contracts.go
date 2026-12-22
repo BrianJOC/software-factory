@@ -40,7 +40,11 @@ func validateContract(dir, kind, path string, value any) error {
 		return err
 	}
 	if dir != BundledContracts {
-		return check(os.ReadFile(filepath.Join(dir, name)))
+		resolved, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return err
+		}
+		return check(os.ReadFile(filepath.Join(resolved, name)))
 	}
 	return nil
 }
