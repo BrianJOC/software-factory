@@ -424,6 +424,13 @@ func Resume(opts RunOptions) (PhaseState, error) {
 				StripBuilderReasoning: strip,
 				OutputSchema:          outSchema,
 			}
+			if st.Mode == ModeExec && hasKey(stage, "required_gates") {
+				head, err := reviewHead(absRepo)
+				if err != nil {
+					return pauseInconclusive(absRepo, &st, stageID, err.Error())
+				}
+				req.Prompt = fmt.Sprintf("Execute %s read-only. Return one JSON object on stdout with run_id=%q, stage_id=%q, spec_hash=%q, commit_sha=%q, gate_id=G3_behavioral_evidence, status and a nonempty observation. Use VERIFIED only after observing the expected result.", skillName, st.RunID, stageID, st.FrozenSpecHash, head)
+			}
 			spec, err := BuildBackendCommand(req)
 			if err != nil {
 				return failRun(absRepo, &st, stageID, err.Error())

@@ -755,7 +755,7 @@ func hasGateMarker(g map[string]any) bool {
 // Gate producers can attach details, but cannot shadow reserved keys.
 func canonicalGateKeys(g map[string]any) bool {
 	for k := range g {
-		for _, name := range []string{"gate_id", "status", "run_id", "stage_id", "ticket_id", "step_id", "attempt", "spec_hash"} {
+		for _, name := range []string{"gate_id", "status", "run_id", "stage_id", "ticket_id", "step_id", "attempt", "spec_hash", "commit_sha", "observation", "overall_status", "base_sha", "exit_code"} {
 			if k != name && strings.EqualFold(k, name) {
 				return false
 			}

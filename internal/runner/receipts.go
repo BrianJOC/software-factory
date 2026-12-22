@@ -66,7 +66,7 @@ func validateStageProof(repo string, st *PhaseState, stage map[string]any, b []b
 		return fmt.Errorf("post-apply check needs an approval for this commit")
 	}
 	m, err := gateObject(b)
-	if len(gates) != 1 || gates[0] != "G3_behavioral_evidence" || err != nil || uniqueJSON(b) != nil ||
+	if len(gates) != 1 || gates[0] != "G3_behavioral_evidence" || err != nil || uniqueJSON(b) != nil || !canonicalGateKeys(m) ||
 		str(m, "run_id") != st.RunID || str(m, "stage_id") != id || m["spec_hash"] != st.FrozenSpecHash ||
 		str(m, "commit_sha") != head || str(m, "gate_id") != gates[0] || str(m, "status") != "VERIFIED" || strings.TrimSpace(str(m, "observation")) == "" {
 		return fmt.Errorf("missing, invalid or stale G3 observation for %s", id)

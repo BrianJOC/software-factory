@@ -172,3 +172,61 @@ func TestGardenRecipesCheckpoints(t *testing.T) {
 		}
 	})
 }
+
+func TestGardenRecipesExec(t *testing.T) {
+	installTools(t)
+	for _, mode := range []string{"valid", "diagnostic-only", "shadow", "missing"} {
+		t.Run(mode, func(t *testing.T) {
+			g := freshGarden(t)
+			g.file("smoke.yaml", probeHeader+`  - id: "smoke"
+    kind: "agent_skill"
+    skill: "verify-runtime"
+    role: "runtime_verifier"
+    required_gates: ["G3_behavioral_evidence"]
+`)
+			gitTest(t, g.root, "add", "smoke.yaml")
+			gitTest(t, g.root, "commit", "-qm", "smoke recipe")
+			head := gitTest(t, g.root, "rev-parse", "HEAD")
+			raw := fmt.Sprintf(`{"run_id":"garden","stage_id":"smoke","spec_hash":"","commit_sha":%q,"status":"VERIFIED","gate_id":"G3_behavioral_evidence","observation":"local version matches"}`, head)
+			if mode == "shadow" {
+				raw = strings.Replace(raw, `"status":`, `"STATUS":"FAIL","status":`, 1)
+			}
+			if mode == "missing" {
+				raw = ""
+			}
+			dir := t.TempDir()
+			stub := filepath.Join(dir, "codex")
+			redirect := ""
+			if mode == "diagnostic-only" {
+				redirect = " >&2"
+			}
+			testFile(t, stub, `#!/bin/sh
+printf '%s' "$*" > "$ARGS_OUT"
+if test "$MODE" = valid;then echo progress >&2;fi
+printf '%s\n' "$RESULT"`+redirect+"\n")
+			if err := os.Chmod(stub, 0755); err != nil {
+				t.Fatal(err)
+			}
+			log := filepath.Join(dir, "args")
+			t.Setenv("ARGS_OUT", log)
+			t.Setenv("MODE", mode)
+			t.Setenv("RESULT", raw)
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			g.cmd(0, "trellis-run", "start", "--recipe", "smoke.yaml", "--run-id", "garden", "--mode", "exec")
+			s := g.state()
+			if mode == "valid" {
+				if s.Status != "COMPLETED" {
+					t.Fatal(s.LastMessage)
+				}
+				prompt, err := os.ReadFile(log)
+				for _, v := range []string{"garden", "smoke", "G3_behavioral_evidence", head, "observation", "spec_hash"} {
+					if err != nil || !strings.Contains(string(prompt), v) {
+						t.Fatalf("missing %s from verifier request", v)
+					}
+				}
+			} else if s.Status != "WAITING_HITL" || !strings.Contains(s.LastMessage, "INCONCLUSIVE") {
+				t.Fatal(s.Status, s.LastMessage)
+			}
+		})
+	}
+}

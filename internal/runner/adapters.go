@@ -138,7 +138,8 @@ func (OSExecutor) RunSkill(req DispatchRequest, spec CommandSpec) (int, string, 
 	cmd.Env = env
 	var out bytes.Buffer
 	cmd.Stdout = &out
-	cmd.Stderr = &out
+	// Backend diagnostics must never be interpreted as evidence.
+	cmd.Stderr = nil
 	err := cmd.Run()
 	exitCode := exitCodeFromErr(err)
 
@@ -160,7 +161,8 @@ func (OSExecutor) RunGate(repoDir, command string) (int, string, error) {
 	cmd.Dir = repoDir
 	var out bytes.Buffer
 	cmd.Stdout = &out
-	cmd.Stderr = &out
+	// Backend diagnostics must never be interpreted as evidence.
+	cmd.Stderr = nil
 	err := cmd.Run()
 	return exitCodeFromErr(err), strings.TrimSpace(out.String()), nil
 }
