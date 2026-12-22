@@ -216,7 +216,11 @@ func (g gardenCLI) workIn(step, dir string) {
 		g.t.Fatalf("want %s, got %s %s", step, n.Action, g.state().LastMessage)
 	}
 	w := n.WorkItems[0]
-	writeResult(g.t, g.root, g.state(), w, dir)
+	if step == "verify_live_runtime" && g.state().FeedbackHead != "" {
+		g.runtimeResult(w, dir, g.state().FeedbackHead, "observed check.py in the updated checkout")
+	} else {
+		writeResult(g.t, g.root, g.state(), w, dir)
+	}
 	g.cli("complete-stage", "--stage", n.StageID, "--ticket", w.TicketID, "--step", step, "--attempt", strconv.Itoa(w.Attempt))
 	g.cli("resume")
 }

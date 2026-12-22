@@ -39,8 +39,7 @@ func reverifyPR(repo string, st *PhaseState, rec parsedRecipe, opts RunOptions) 
 	// Keep the normal plan, handoff, checkout identity and evidence checks.
 	// Only the coordinator's old revision may differ while retiring its proofs.
 	snapshot := *st
-	snapshot.retiringHead = old.Head
-	snapshot.FeedbackHead = head
+	snapshot.nextHead = head
 	if err := checkPriorSteps(repo, &snapshot, rec); err != nil {
 		return err
 	}
@@ -54,9 +53,55 @@ func reverifyPR(repo string, st *PhaseState, rec parsedRecipe, opts RunOptions) 
 		delete(st.StageCompletions, key)
 	}
 	st.Solo = nil
+	st.FeedbackBase = old.Head
 	old.Head = head
 	st.FeedbackHead = head
 	st.CurrentStageIndex = i - 2
 	st.CurrentStageID = councilID
 	return restartReview(repo, st, rec, council, false)
+}
+
+// Static checks belong to a ticket's scoped range. The integrated PR may also
+// contain other tickets. Before council review, account for every changed path
+// since the previous PR revision with a fresh G5 receipt.
+func feedbackFiles(repo, base, head string) (map[string]bool, error) {
+	if base == "" && head == "" {
+		return nil, nil
+	}
+	if !commitID.MatchString(base) || !commitID.MatchString(head) || base == head {
+		return nil, fmt.Errorf("invalid feedback range")
+	}
+	data, err := exec.Command("git", "--no-replace-objects", "-C", repo, "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=none", "--name-only", "-z", base, head, "--").Output()
+	if err != nil {
+		return nil, fmt.Errorf("cannot inspect feedback scope")
+	}
+	pending := map[string]bool{}
+	for _, file := range strings.Split(string(data), "\x00") {
+		if file != "" {
+			pending[file] = true
+		}
+	}
+	return pending, nil
+}
+
+func (p *pipeline) checkFeedbackScope(head string, paths []string) error {
+	target := p.st.FeedbackHead
+	if target == "" {
+		return nil
+	}
+	if head != target {
+		// A previous ticket commit can be checked again only if every file
+		// verified by this ticket still has that exact content and mode.
+		if !commitID.MatchString(head) || len(paths) == 0 || exec.Command("git", "--no-replace-objects", "-C", p.repo, "merge-base", "--is-ancestor", head, target).Run() != nil {
+			return fmt.Errorf("ticket outside feedback history")
+		}
+		args := []string{"--no-replace-objects", "--literal-pathspecs", "-C", p.repo, "diff", "--quiet", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", head, target, "--"}
+		if exec.Command("git", append(args, paths...)...).Run() != nil {
+			return fmt.Errorf("scope differs from integrated feedback revision")
+		}
+	}
+	for _, name := range paths {
+		delete(p.uncovered, name)
+	}
+	return nil
 }

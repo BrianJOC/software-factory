@@ -62,6 +62,7 @@
     },
     "frozen_spec_hash": { "type": "string" },
     "head_commit_sha": { "type": "string" },
+    "feedback_base": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
     "feedback_head": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
     "approvals": {
       "type": "object",

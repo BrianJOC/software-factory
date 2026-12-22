@@ -208,6 +208,9 @@ func ComputeNextAction(repoDir, runID string) (NextAction, error) {
 		if len(na.WorkItems) > 0 && na.Action != "human_approval" {
 			na.Action = "run_ready_frontier"
 			na.Instructions = "Execute only the requested skills. Write each result to its evidence_path and serialize completion commands before resuming."
+			if st.FeedbackHead != "" {
+				na.Instructions += fmt.Sprintf(" For G3 verify the integrated PR in the coordinator. Include commit_sha=%s, spec_hash and a nonempty observation.", st.FeedbackHead)
+			}
 			sort.Slice(na.WorkItems, func(i, j int) bool { return na.WorkItems[i].TicketID < na.WorkItems[j].TicketID })
 			slices.Sort(na.ReadyAFKTickets)
 		}

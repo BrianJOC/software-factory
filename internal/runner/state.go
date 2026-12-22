@@ -40,7 +40,8 @@ type ApprovalRecord struct {
 type PhaseState struct {
 	Solo              *soloRequest `json:"solo_request,omitempty"`
 	FeedbackHead      string       `json:"feedback_head,omitempty"`
-	retiringHead      string
+	FeedbackBase      string       `json:"feedback_base,omitempty"`
+	nextHead          string
 	PullRequest       *PullRequestRef           `json:"pull_request,omitempty"`
 	PreparedSpec      *Artifact                 `json:"prepared_spec,omitempty"`
 	PostCheck         string                    `json:"post_check_in_flight,omitempty"`

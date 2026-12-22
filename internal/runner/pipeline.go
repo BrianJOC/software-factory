@@ -55,14 +55,15 @@ type StepResult struct {
 }
 
 type pipeline struct {
-	repo     string
-	st       *PhaseState
-	ticket   TicketNode
-	spec     string
-	item     *TicketProgress
-	steps    []map[string]any
-	roles    map[string]RoleConfig
-	executor Executor
+	uncovered map[string]bool
+	repo      string
+	st        *PhaseState
+	ticket    TicketNode
+	spec      string
+	item      *TicketProgress
+	steps     []map[string]any
+	roles     map[string]RoleConfig
+	executor  Executor
 }
 
 func newPipeline(repo string, st *PhaseState, stage map[string]any, t TicketNode, roles map[string]RoleConfig, executor Executor) (*pipeline, error) {
@@ -308,6 +309,7 @@ func (p *pipeline) checkReceiptInputs(r StepResult, m map[string]any) error {
 		if str(details, "ticket_id") != r.TicketID {
 			return fmt.Errorf("scope ticket differs from assigned ticket")
 		}
+		return p.checkFeedbackScope(str(m, "commit_sha"), stringsOf(details["changed_files"]))
 	case "provenance":
 		if str(details, "spec_hash") != r.SpecHash || str(details, "ticket_id") != r.TicketID || str(details, "ticket_sha256") != p.ticket.SHA {
 			return fmt.Errorf("provenance differs from frozen ticket")
@@ -330,13 +332,11 @@ func (p *pipeline) checkReceiptInputs(r StepResult, m map[string]any) error {
 		// A retiring result is checked only to discard the old attempt on
 		// explicit PR feedback. Never use it to complete a ticket.
 		expected := str(m, "commit_sha")
-		if p.st.retiringHead != "" && expected == p.st.retiringHead {
+		if p.st.nextHead != "" && expected == p.st.PullRequest.Head {
 			// The coordinator may be named explicitly in a work item.
 			if r.Worktree == "" || filepath.Clean(r.Worktree) == filepath.Clean(p.repo) {
-				expected = p.st.FeedbackHead
+				expected = p.st.nextHead
 			}
-		} else if p.st.retiringHead == "" && p.st.FeedbackHead != "" && expected != p.st.FeedbackHead {
-			return fmt.Errorf("fresh proof must cover the feedback revision")
 		}
 		if checkout.Head != expected {
 			return fmt.Errorf("receipt differs from assigned head of checkout")
@@ -504,6 +504,10 @@ func (p *pipeline) execute(r *StepResult) error {
 		identity, _ := json.Marshal(map[string]any{"run_id": r.RunID, "stage_id": r.StageID, "step_id": r.StepID, "ticket_id": r.TicketID, "spec_hash": r.SpecHash, "attempt": r.Attempt})
 		req := DispatchRequest{RepoDir: dir, Role: cfg, RoleName: role, SkillName: skill, SkillPath: filepath.Join(p.repo, "skills", skill, "SKILL.md"),
 			Prompt: fmt.Sprintf("Execute %s for ticket %s at %s, stage %s, step %s, attempt %d. Return JSON gate receipts with gate_id and status for %v. Include these fields in each receipt: %s", skill, r.TicketID, p.ticket.Path, r.StageID, r.StepID, r.Attempt, required, identity)}
+		if p.st.FeedbackHead != "" && slices.Contains(required, "G3_behavioral_evidence") {
+			req.RepoDir = p.repo
+			req.Prompt += fmt.Sprintf(" Observe the integrated PR here. Include commit_sha=%s and a nonempty observation.", p.st.FeedbackHead)
+		}
 		spec, e := BuildBackendCommand(req)
 		if e != nil {
 			return e
@@ -816,6 +820,9 @@ func (p *pipeline) checkArtifacts(r StepResult, step map[string]any) error {
 		}
 		if uniqueJSON(b) != nil || seen[id] || !slices.Contains(required, id) || (str(step, "kind") == "agent_skill" && !matchesArtifact(r, g)) {
 			return fmt.Errorf("inconsistent gate evidence %s", id)
+		}
+		if id == "G3_behavioral_evidence" && p.st.FeedbackHead != "" && str(g, "status") == "VERIFIED" && (str(g, "commit_sha") != p.st.FeedbackHead || str(g, "spec_hash") != r.SpecHash || strings.TrimSpace(str(g, "observation")) == "") {
+			return fmt.Errorf("feedback needs a G3 observation of the integrated commit")
 		}
 		switch str(g, "status") {
 		case "FAIL":

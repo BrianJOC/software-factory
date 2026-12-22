@@ -349,11 +349,14 @@ func checkPriorSteps(repo string, st *PhaseState, rec parsedRecipe) error {
 	// Only an explicit reverify transition may retire a linked revision.
 	if st.PullRequest != nil || st.FeedbackHead != "" {
 		expected := st.FeedbackHead
-		if st.PullRequest != nil && st.retiringHead == "" {
+		if st.PullRequest != nil {
 			if expected != "" && expected != st.PullRequest.Head {
 				return fmt.Errorf("feedback and linked PR revisions disagree")
 			}
 			expected = st.PullRequest.Head
+		}
+		if st.nextHead != "" {
+			expected = st.nextHead
 		}
 		head, e := reviewHead(repo)
 		if e != nil || head != expected {
@@ -381,6 +384,10 @@ func checkPriorSteps(repo string, st *PhaseState, rec parsedRecipe) error {
 		f := st.Frontiers[id]
 		snap := *st
 		snap.CurrentStageID = id
+		uncovered, err := feedbackFiles(repo, st.FeedbackBase, st.FeedbackHead)
+		if err != nil {
+			return err
+		}
 		for key, tk := range f.Plan {
 			if f.Items[key] == nil || f.Items[key].Status != "verified" {
 				return fmt.Errorf("missing completed ticket %s", key)
@@ -389,9 +396,13 @@ func checkPriorSteps(repo string, st *PhaseState, rec parsedRecipe) error {
 			if err != nil {
 				return err
 			}
+			p.uncovered = uncovered
 			if err = p.validateProgress(); err != nil {
 				return err
 			}
+		}
+		if len(uncovered) > 0 {
+			return fmt.Errorf("feedback outside verified ticket scope (%d paths)", len(uncovered))
 		}
 	}
 	return nil

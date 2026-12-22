@@ -1,9 +1,15 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/BrianJOC/software-factory/internal/runner"
 )
 
 func (g gardenCLI) council() {
@@ -55,6 +61,11 @@ func TestGardenFeedback(t *testing.T) {
 		t.Fatal("missing fresh build", n)
 	}
 	g.work("build")
+	w := g.next().WorkItems[0]
+	for _, bad := range [][2]string{{old, "old revision"}, {"", "missing revision"}, {head, ""}} {
+		g.runtimeResult(w, "", bad[0], bad[1])
+		g.cmd(1, "trellis-run", "complete-stage", "--run", "garden", "--stage", "implement_slices", "--ticket", w.TicketID, "--step", w.StepID, "--attempt", "2")
+	}
 	g.work("verify_live_runtime")
 	if g.state().Reviews["full_review_council"].Cycle != 2 {
 		t.Fatal("stale review")
@@ -125,6 +136,20 @@ func TestGardenFeedbackRevisions(t *testing.T) {
 				g.change("second revision before next poll")
 				head = gitTest(t, g.root, "rev-parse", "HEAD")
 				testFile(t, file, strings.ReplaceAll(data, old, head))
+				state := ".trellis/runs/garden/phase-state.json"
+				raw, err := os.ReadFile(filepath.Join(g.root, state))
+				if err != nil {
+					t.Fatal(err)
+				}
+				checkpoint := g.state()
+				checkpoint.FeedbackHead = old
+				changed, err := json.Marshal(checkpoint)
+				if err != nil {
+					t.Fatal(err)
+				}
+				g.file(state, string(changed))
+				g.cmd(1, "trellis-run", "resume", "--run", "garden", "--pr", "42", "--reverify", head)
+				g.file(state, string(raw))
 				g.cli("resume", "--pr", "42", "--reverify", head)
 				g.work("build")
 				g.work("verify_live_runtime")
@@ -135,6 +160,103 @@ func TestGardenFeedbackRevisions(t *testing.T) {
 				t.Fatal(g.state().LastMessage)
 			}
 			g.cli("verify-audit")
+		})
+	}
+}
+
+func (g gardenCLI) runtimeResult(w runner.WorkItem, dir, head, observation string) {
+	r := runner.StepResult{RunID: "garden", StageID: "implement_slices", StepID: w.StepID, TicketID: w.TicketID, Attempt: w.Attempt, Status: "VERIFIED", SpecHash: w.SpecHash, Worktree: dir}
+	proof := map[string]any{"run_id": r.RunID, "ticket_id": r.TicketID, "stage_id": r.StageID, "step_id": r.StepID, "attempt": r.Attempt, "spec_hash": r.SpecHash, "gate_id": "G3_behavioral_evidence", "status": "VERIFIED", "observation": observation}
+	if head != "" {
+		proof["commit_sha"] = head
+	}
+	raw, err := json.Marshal(proof)
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	path := w.EvidencePath + ".g3"
+	g.file(path, string(raw))
+	r.Artifacts = []runner.Artifact{{Path: path, SHA256: fmt.Sprintf("sha256:%x", sha256.Sum256(raw))}}
+	raw, err = json.Marshal(r)
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	g.file(w.EvidencePath, string(raw))
+}
+
+func TestGardenFeedbackScopes(t *testing.T) {
+	installTools(t)
+	for _, extra := range []bool{false, true} {
+		t.Run(fmt.Sprintf("outside-scope-%v", extra), func(t *testing.T) {
+			g := freshGarden(t)
+			g.file(handRel, strings.Replace(gardenHandoff, `- "check.py"`, "- \"check.py\"\n      - \"b.py\"", 1))
+			second := strings.NewReplacer("tr-demo01", "tr-demo02", "check.py", "b.py", "dependencies: []", "dependencies:\n  - target_id: tr-demo01\n    type: blocks").Replace(gardenTicket)
+			g.file(".trellis/tickets/tr-demo02.md", second)
+			a := gitTest(t, g.root, "rev-parse", "HEAD")
+			ad := filepath.Join(t.TempDir(), "original-a")
+			gitTest(t, g.root, "worktree", "add", "--detach", ad, a)
+			g.file("b.py", "# second feature\n")
+			gitTest(t, g.root, "add", "b.py")
+			gitTest(t, g.root, "commit", "-qm", "second")
+			b := gitTest(t, g.root, "rev-parse", "HEAD")
+			bd := filepath.Join(t.TempDir(), "second")
+			gitTest(t, g.root, "worktree", "add", "--detach", bd, b)
+			g.start("tier-3-heavy")
+			g.approve("handoff_approval")
+			g.approve("architecture_approval")
+			g.complete("slice_graph")
+			slice := func(dir, base string) {
+				t.Helper()
+				t.Setenv("TRELLIS_SLICE_BASE", base)
+				g.workIn("build", dir)
+				g.workIn("verify_live_runtime", dir)
+			}
+			council := func() {
+				t.Helper()
+				n := g.next()
+				if len(n.ReviewRequests) != 6 {
+					t.Fatal(g.state().LastMessage)
+				}
+				for _, r := range n.ReviewRequests {
+					v := makeVerdict(t, filepath.Join(g.root, r.PacketPath), r.Skill, "PASS")
+					raw, err := json.Marshal(v)
+					if err != nil {
+						t.Fatal(err)
+					}
+					g.file(r.VerdictPath, string(raw))
+				}
+				g.complete(n.StageID)
+				g.stage("expert_merge_gate")
+			}
+			slice(ad, "origin/main")
+			slice(bd, a)
+			council()
+			file, data := prHost(t, g.root)
+			testFile(t, file, strings.Replace(data, `"isDraft":false`, `"isDraft":true`, 1))
+			g.cli("resume", "--pr", "42")
+			if extra {
+				g.file("unrelated.py", "# outside both scopes\n")
+				gitTest(t, g.root, "add", "unrelated.py")
+				gitTest(t, g.root, "commit", "-qm", "out of scope")
+			}
+			base := gitTest(t, g.root, "rev-parse", "HEAD")
+			g.change("only a")
+			head := gitTest(t, g.root, "rev-parse", "HEAD")
+			testFile(t, file, strings.ReplaceAll(data, b, head))
+			g.cli("resume", "--pr", "42", "--reverify", head)
+			slice("", base)
+			slice(bd, a)
+			if extra {
+				if len(g.next().ReviewRequests) != 0 || !strings.Contains(g.state().LastMessage, "scope") {
+					t.Fatal("uncovered correction admitted", g.state().LastMessage)
+				}
+				return
+			}
+			council()
+			g.cli("resume", "--pr", "42")
+			if g.state().Status != "COMPLETED" {
+				t.Fatal(g.state().LastMessage)
+			}
 		})
 	}
 }
