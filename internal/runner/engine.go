@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -185,7 +186,7 @@ func ApproveCommit(repoDir, runID, stageID, approver, note, commit string) (Phas
 		}
 		st.Solo = nil
 	}
-	if st.Mode != ModeDryRun && (stageID == "handoff_approval" || stageID == "architecture_approval") {
+	if st.Mode != ModeDryRun && slices.Contains(inputApprovalStages, stageID) {
 		sum, err := approvalInput(absRepo, stageID)
 		if err != nil {
 			return st, err

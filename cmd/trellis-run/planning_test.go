@@ -110,3 +110,17 @@ func TestGardenPlanningIsolation(t *testing.T) {
 		g.cmd(0, "verify-gate", "decision-coverage", "--tickets", active+","+handDir+"tr-other1.md", "--handoff", handRel)
 	})
 }
+
+func TestGardenPlanningTier2Swap(t *testing.T) {
+	installTools(t)
+	g := freshGarden(t)
+	g.start("tier-2-standard")
+	g.approve("spec_approval_gate")
+	g.stage("slice_graph")
+	g.file(handRel, strings.ReplaceAll(gardenHandoff, "0042", "0041"))
+	g.file(strings.Replace(handDir, "0042", "0041", 1)+"tr-demo01.md", strings.ReplaceAll(gardenTicket, "0042", "0041"))
+	if g.next().Action != "inspect" {
+		t.Error("Tier 2 reused an approval on a different handoff")
+	}
+	g.cmd(1, "trellis-run", "complete-stage", "--run", "garden", "--stage", "slice_graph")
+}

@@ -312,6 +312,8 @@ func checkFrozenPlan(repo string, st *PhaseState, id string) error {
 }
 
 // Block every transition on interrupted post-checks or invalid completed frontiers.
+var inputApprovalStages = []string{"handoff_approval", "architecture_approval", "spec_approval_gate"}
+
 // The initial approval allows the specification to be drafted. Architecture
 // approval pins the whole document, including the final specification.
 func approvalInput(repo, stage string) (string, error) {
@@ -337,7 +339,7 @@ func checkPriorSteps(repo string, st *PhaseState, rec parsedRecipe) error {
 	if st.Mode == ModeDryRun {
 		return nil
 	}
-	for _, id := range []string{"handoff_approval", "architecture_approval"} {
+	for _, id := range inputApprovalStages {
 		if _, approved := st.Approvals[id]; approved {
 			current, err := approvalInput(repo, id)
 			if err != nil || st.StageEvidence[id] != current {
