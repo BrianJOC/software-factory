@@ -348,6 +348,37 @@ func (p *pipeline) checkReceiptInputs(r StepResult, m map[string]any) error {
 	return nil
 }
 
+// Shipped runtime steps observe the verified ticket checkout. After feedback
+// every verifier observes the integrated PR instead of its individual slice.
+func (p *pipeline) runtimeTarget(r StepResult) (string, string) {
+	if p.st.FeedbackHead != "" {
+		return p.repo, p.st.FeedbackHead
+	}
+	dir := r.Worktree
+	if dir == "" {
+		dir = p.repo
+	}
+	if p.st.nextHead != "" && filepath.Clean(dir) == filepath.Clean(p.repo) {
+		return dir, p.st.PullRequest.Head
+	}
+	return dir, gitdiff.ResolveCommitSHA(dir, "HEAD")
+}
+
+func (p *pipeline) requiresObservation() bool {
+	return p.st.FeedbackHead != "" || p.st.RecipeID == "tier-2-standard" || p.st.RecipeID == "infra-change" || p.st.RecipeID == "tier-3-heavy"
+}
+
+func (p *pipeline) checkObservation(r StepResult, id string, g map[string]any) error {
+	if id != "G3_behavioral_evidence" || str(g, "status") != "VERIFIED" || !p.requiresObservation() {
+		return nil
+	}
+	_, head := p.runtimeTarget(r)
+	if !commitID.MatchString(head) || str(g, "commit_sha") != head || str(g, "spec_hash") != r.SpecHash || strings.TrimSpace(str(g, "observation")) == "" {
+		return fmt.Errorf("missing or stale behavioral observation for the verified commit")
+	}
+	return nil
+}
+
 func (p *pipeline) checkRevisionPair(base, head string) error {
 	dir := p.item.Worktree
 	if dir == "" {
@@ -444,6 +475,9 @@ func (p *pipeline) receipts(r *StepResult, required []string, out string) error 
 		if str(p.steps[p.item.Step], "kind") == "agent_skill" && !matchesArtifact(*r, m) {
 			return fmt.Errorf("misaddressed gate %s", id)
 		}
+		if err := p.checkObservation(*r, id, m); err != nil {
+			return err
+		}
 		ref, err := writeEvidence(p.repo, r.path()+"."+id+".receipt", raw)
 		if err != nil {
 			return err
@@ -504,9 +538,10 @@ func (p *pipeline) execute(r *StepResult) error {
 		identity, _ := json.Marshal(map[string]any{"run_id": r.RunID, "stage_id": r.StageID, "step_id": r.StepID, "ticket_id": r.TicketID, "spec_hash": r.SpecHash, "attempt": r.Attempt})
 		req := DispatchRequest{RepoDir: dir, Role: cfg, RoleName: role, SkillName: skill, SkillPath: filepath.Join(p.repo, "skills", skill, "SKILL.md"),
 			Prompt: fmt.Sprintf("Execute %s for ticket %s at %s, stage %s, step %s, attempt %d. Return JSON gate receipts with gate_id and status for %v. Include these fields in each receipt: %s", skill, r.TicketID, p.ticket.Path, r.StageID, r.StepID, r.Attempt, required, identity)}
-		if p.st.FeedbackHead != "" && slices.Contains(required, "G3_behavioral_evidence") {
-			req.RepoDir = p.repo
-			req.Prompt += fmt.Sprintf(" Observe the integrated PR here. Include commit_sha=%s and a nonempty observation.", p.st.FeedbackHead)
+		if p.requiresObservation() && slices.Contains(required, "G3_behavioral_evidence") {
+			target, head := p.runtimeTarget(*r)
+			req.RepoDir = target
+			req.Prompt = fmt.Sprintf("Observe this checkout. Include commit_sha=%s and a nonempty observation describing the result. ", head) + req.Prompt
 		}
 		spec, e := BuildBackendCommand(req)
 		if e != nil {
@@ -821,8 +856,8 @@ func (p *pipeline) checkArtifacts(r StepResult, step map[string]any) error {
 		if uniqueJSON(b) != nil || seen[id] || !slices.Contains(required, id) || (str(step, "kind") == "agent_skill" && !matchesArtifact(r, g)) {
 			return fmt.Errorf("inconsistent gate evidence %s", id)
 		}
-		if id == "G3_behavioral_evidence" && p.st.FeedbackHead != "" && str(g, "status") == "VERIFIED" && (str(g, "commit_sha") != p.st.FeedbackHead || str(g, "spec_hash") != r.SpecHash || strings.TrimSpace(str(g, "observation")) == "") {
-			return fmt.Errorf("feedback needs a G3 observation of the integrated commit")
+		if err := p.checkObservation(r, id, g); err != nil {
+			return err
 		}
 		switch str(g, "status") {
 		case "FAIL":

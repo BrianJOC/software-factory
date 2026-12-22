@@ -216,8 +216,17 @@ func (g gardenCLI) workIn(step, dir string) {
 		g.t.Fatalf("want %s, got %s %s", step, n.Action, g.state().LastMessage)
 	}
 	w := n.WorkItems[0]
-	if step == "verify_live_runtime" && g.state().FeedbackHead != "" {
-		g.runtimeResult(w, dir, g.state().FeedbackHead, "observed check.py in the updated checkout")
+	if w.Skill == "verify-runtime" {
+		target := dir
+		if target == "" || g.state().FeedbackHead != "" {
+			target = g.root
+		}
+		head := gitTest(g.t, target, "rev-parse", "HEAD")
+		text := gitTest(g.t, target, "show", "HEAD:check.py")
+		if text == "" {
+			g.t.Fatal("missing fixture change")
+		}
+		g.runtimeResult(w, dir, head, "check.py contains "+text)
 	} else {
 		writeResult(g.t, g.root, g.state(), w, dir)
 	}

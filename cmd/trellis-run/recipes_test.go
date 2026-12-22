@@ -230,3 +230,39 @@ printf '%s\n' "$RESULT"`+redirect+"\n")
 		})
 	}
 }
+
+func TestGardenRecipesInitialObservation(t *testing.T) {
+	installTools(t)
+	for _, recipe := range []string{"tier-2-standard", "infra-change", "tier-3-heavy"} {
+		t.Run(recipe, func(t *testing.T) {
+			g := freshGarden(t)
+			switch recipe {
+			case "tier-2-standard":
+				g.start(recipe)
+				g.approve("spec_approval_gate")
+				g.complete("slice_graph")
+				g.work("code")
+			case "infra-change":
+				g.infra()
+			default:
+				g.build(recipe)
+			}
+			n := g.next()
+			w := n.WorkItems[0]
+			reject := func() {
+				t.Helper()
+				g.cmd(1, "trellis-run", "complete-stage", "--run", "garden", "--stage", n.StageID, "--ticket", w.TicketID, "--step", w.StepID, "--attempt", "1")
+			}
+			writeResult(t, g.root, g.state(), w, "")
+			reject()
+			g.runtimeResult(w, "", gitTest(t, g.root, "rev-parse", "origin/main"), "prior checkout")
+			reject()
+			g.runtimeResult(w, "", gitTest(t, g.root, "rev-parse", "HEAD"), "  ")
+			reject()
+			g.work(w.StepID)
+			if len(g.next().ReviewRequests) != 3 {
+				t.Fatal(g.state().LastMessage)
+			}
+		})
+	}
+}

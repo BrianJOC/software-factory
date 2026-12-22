@@ -36,6 +36,9 @@ func (m *mockExecutor) RunSkill(req runner.DispatchRequest, spec runner.CommandS
 		}
 		receipt["gate_id"] = "G3_behavioral_evidence"
 		receipt["status"] = "VERIFIED"
+		receipt["observation"] = "fixture runtime completed"
+		head, _ := exec.Command("git", "-C", req.RepoDir, "rev-parse", "HEAD").Output()
+		receipt["commit_sha"] = strings.TrimSpace(string(head))
 		b, err := json.Marshal(receipt)
 		return 0, string(b), err
 	}
@@ -563,7 +566,14 @@ dependencies: []
 		if w.StepID != step {
 			t.Fatalf("expected %s, got %+v", step, w)
 		}
-		sendResult(t, tmp, st, w)
+		if step == "runtime_proof" {
+			gardenCLI{t, tmp}.observedResult(st, w, "", gitTest(t, tmp, "rev-parse", "HEAD"), "fixture ticket passed")
+			if _, err = runner.ReportStage(tmp, st.RunID, st.CurrentStageID, "", runner.StepReport{TicketID: w.TicketID, StepID: w.StepID, Attempt: w.Attempt}); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			sendResult(t, tmp, st, w)
+		}
 		st, err = runner.Resume(runner.RunOptions{RepoDir: tmp, RunID: st.RunID, Executor: &mockExecutor{}})
 		if err != nil {
 			t.Fatal(err)

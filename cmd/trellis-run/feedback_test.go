@@ -165,7 +165,10 @@ func TestGardenFeedbackRevisions(t *testing.T) {
 }
 
 func (g gardenCLI) runtimeResult(w runner.WorkItem, dir, head, observation string) {
-	r := runner.StepResult{RunID: "garden", StageID: "implement_slices", StepID: w.StepID, TicketID: w.TicketID, Attempt: w.Attempt, Status: "VERIFIED", SpecHash: w.SpecHash, Worktree: dir}
+	g.observedResult(g.state(), w, dir, head, observation)
+}
+func (g gardenCLI) observedResult(st runner.PhaseState, w runner.WorkItem, dir, head, observation string) {
+	r := runner.StepResult{RunID: st.RunID, StageID: st.CurrentStageID, StepID: w.StepID, TicketID: w.TicketID, Attempt: w.Attempt, Status: "VERIFIED", SpecHash: w.SpecHash, Worktree: dir}
 	proof := map[string]any{"run_id": r.RunID, "ticket_id": r.TicketID, "stage_id": r.StageID, "step_id": r.StepID, "attempt": r.Attempt, "spec_hash": r.SpecHash, "gate_id": "G3_behavioral_evidence", "status": "VERIFIED", "observation": observation}
 	if head != "" {
 		proof["commit_sha"] = head
