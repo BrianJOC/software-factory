@@ -380,6 +380,13 @@ func (p *pipeline) checkObservation(r StepResult, id string, g map[string]any) e
 	return nil
 }
 
+func sliceBaseRef() string {
+	if ref := os.Getenv("TRELLIS_SLICE_BASE"); ref != "" {
+		return ref
+	}
+	return "origin/main"
+}
+
 func (p *pipeline) checkRevisionPair(base, head string) error {
 	dir := p.item.Worktree
 	if dir == "" {
@@ -392,10 +399,7 @@ func (p *pipeline) checkRevisionPair(base, head string) error {
 	if !commitID.MatchString(head) || head != wantHead {
 		return fmt.Errorf("receipt differs from assigned head")
 	}
-	wantBase := os.Getenv("TRELLIS_SLICE_BASE")
-	if wantBase == "" {
-		wantBase = "origin/main"
-	}
+	wantBase := sliceBaseRef()
 	if !commitID.MatchString(wantBase) {
 		wantBase = gitdiff.ResolveCommitSHA(dir, wantBase)
 	}
@@ -411,6 +415,22 @@ func nativeCommand(step map[string]any) bool {
 	return len(fields) >= 2 && filepath.Base(fields[0]) == "verify-gate" && fields[1] == "tier3"
 }
 
+// Include JSON whitespace after a receipt, leaving indentation after the
+// last newline for the next object. Never include an unparsed non-space byte.
+func receiptEnd(out string, offset int) int {
+	end, line := offset, offset
+	for end < len(out) && strings.ContainsRune(" \t\r\n", rune(out[end])) {
+		end++
+		if out[end-1] == '\n' {
+			line = end
+		}
+	}
+	if end < len(out) && line > offset {
+		return line
+	}
+	return end
+}
+
 // Decode the executor's stream of JSON receipts. Only the named native
 // checks have implicit gate IDs. Other producers must identify their gate.
 func (p *pipeline) receipts(r *StepResult, required []string, out string) error {
@@ -419,21 +439,22 @@ func (p *pipeline) receipts(r *StepResult, required []string, out string) error 
 	tier3 := slices.Contains(required, "G1_provenance") && str(p.steps[p.item.Step], "kind") == "deterministic_gate"
 	nativeCount := 0
 	dec := json.NewDecoder(strings.NewReader(out))
+	dec.UseNumber()
+	start := 0
 	for {
-		var raw json.RawMessage
-		err := dec.Decode(&raw)
+		var m map[string]any
+		err := dec.Decode(&m)
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
 			return fmt.Errorf("invalid gate output for %v", required)
 		}
+		end := receiptEnd(out, int(dec.InputOffset()))
+		raw := []byte(out[start:end])
+		start = end
 		if err := uniqueJSON(raw); err != nil {
 			return fmt.Errorf("invalid or repeated field in gate output")
-		}
-		m, err := gateObject(raw)
-		if err != nil {
-			return fmt.Errorf("invalid gate object")
 		}
 		if !canonicalGateKeys(m) {
 			return fmt.Errorf("inconsistent gate evidence")

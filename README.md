@@ -101,6 +101,10 @@ garden-init audit --target /path/to/repo
 
 Then run **`/tend-garden`** inside your agent to craft a concise `< 80`-line `AGENTS.md`, `constraints.md`, `feature-map.md`, and a shrink-only boundary ratchet (`garden-init ratchet --tool <name> --violations <n> --tighten`).
 
+**Before your first Tier 3 PR**, choose a [review policy for your team](docs/USAGE.md#review-policy-for-different-team-sizes). Without `review_policy`, two people must approve (the designated code owner and security reviewer). Set `review_policy.mode` in `.trellis/garden.yaml` to `solo` for explicit local owner sign-off, `single_reviewer` for one peer approval, or `multi_role` for two people, one from each role pool. CI is mandatory in every mode.
+
+Commit the approved policy to the PR’s base branch first (for example, `trunk` if that’s your default branch). In the verifier’s local checkout, fetch the exact base commit GitHub reports for the PR. A policy change in the PR cannot lower its own requirements.
+
 ### 4. Run a Feature Workflow (Natural Flow)
 
 1. Run **`/grill-and-size`** (writes `.trellis/handoffs/handoff.yaml` with the selected tier) and **`/draft-spec`** (for Tier 2/3).

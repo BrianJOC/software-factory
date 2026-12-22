@@ -123,6 +123,52 @@ func TestGardenPolicy(t *testing.T) {
 	}
 }
 
+func TestGardenPolicyStablePeer(t *testing.T) {
+	installTools(t)
+	const state = ".trellis/runs/garden/phase-state.json"
+	const audit = ".trellis/runs/garden/audit.jsonl"
+	for _, names := range [][]string{
+		{"Zoe", "BOB", "Carol", "aLiCe"},
+		{"ALICE", "carol", "Bob", "zoe"},
+	} {
+		t.Run(strings.Join(names, "-"), func(t *testing.T) {
+			g, file, data := policyGarden(t, singlePolicy)
+			head := gitTest(t, g.root, "rev-parse", "HEAD")
+			base := gitTest(t, g.root, "rev-parse", "origin/main")
+			ineligible := reviewers(data, "Ada", "Aaron", "AUTHOR")
+			ineligible = strings.Replace(ineligible, `"__typename":"User"`, `"__typename":"Bot"`, 1)
+			ineligible = strings.Replace(ineligible, `"login":"Aaron"},"commit":{"oid":"`+head, `"login":"Aaron"},"commit":{"oid":"`+base, 1)
+			g.checkPR(file, ineligible, false)
+			current := reviewers(data, names...)
+			g.checkPR(file, strings.Replace(current, "SUCCESS", "FAILURE", 1), false)
+			g.checkPR(file, strings.Replace(current, `"state":"APPROVED"`, `"state":"CHANGES_REQUESTED"`, 1), false)
+
+			pending, history := g.readFile(state), g.readFile(audit)
+			g.checkPR(file, current, true)
+			line, _, _ := strings.Cut(strings.TrimPrefix(g.readFile(audit), history), "\n")
+			var decision struct{ Event, Detail string }
+			if err := json.Unmarshal([]byte(line), &decision); err != nil {
+				t.Fatal(err)
+			}
+			if decision.Event != "PR_REVIEW_VERIFIED" || !strings.HasSuffix(decision.Detail, " policy=single_reviewer peer=alice") {
+				t.Fatalf("expected verified peer=alice, got %+v", decision)
+			}
+
+			// Retry after the decision was appended but before completion was saved.
+			recorded := history + line + "\n"
+			g.file(audit, recorded)
+			g.file(state, pending)
+			g.checkPR(file, current, true)
+			after := g.readFile(audit)
+			if !strings.HasPrefix(after, recorded) || strings.Count(after, `"event":"PR_REVIEW_VERIFIED"`) != 1 {
+				t.Fatal("retry changed or duplicated the verified review")
+			}
+			g.cli("verify-audit")
+			t.Log("peer=alice, one verified review after retry")
+		})
+	}
+}
+
 func TestGardenPolicyIncomplete(t *testing.T) {
 	installTools(t)
 	for _, bad := range []string{"null", "missing-state", "missing-author", "missing-commit", "unknown-state", "unknown-actor"} {

@@ -1,13 +1,11 @@
 package runner
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 )
 
 // RoleConfig mirrors a role entry from .trellis/model-routing.yaml.
@@ -136,35 +134,28 @@ func (OSExecutor) RunSkill(req DispatchRequest, spec CommandSpec) (int, string, 
 		env = append(env, k+"="+v)
 	}
 	cmd.Env = env
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	// Backend diagnostics must never be interpreted as evidence.
-	cmd.Stderr = nil
-	err := cmd.Run()
-	exitCode := exitCodeFromErr(err)
+	exitCode, out, stderr := runWithDiagnostics(cmd, "skill")
 
 	// Guard against Cursor silent exit-0 errors by validating JSON envelope
 	if spec.RequiresJSONBody && exitCode == 0 {
 		var envelope map[string]any
-		if jerr := json.Unmarshal(out.Bytes(), &envelope); jerr != nil {
-			return 2, out.String(), fmt.Errorf("backend %s exited 0 but emitted invalid JSON envelope: %w", spec.Binary, jerr)
+		if json.Unmarshal(out, &envelope) != nil {
+			stderr.report("skill", "exited 0 with an invalid JSON envelope")
+			return 2, string(out), fmt.Errorf("backend %s exited 0 but emitted invalid JSON envelope", spec.Binary)
 		}
 		if errField, ok := envelope["error"]; ok && errField != nil && fmt.Sprint(errField) != "" {
-			return 1, out.String(), fmt.Errorf("backend %s reported error in JSON envelope: %v", spec.Binary, errField)
+			stderr.report("skill", "exited 0 with an error in the JSON envelope")
+			return 1, string(out), fmt.Errorf("backend %s reported error in JSON envelope", spec.Binary)
 		}
 	}
-	return exitCode, strings.TrimSpace(out.String()), nil
+	return exitCode, string(out), nil
 }
 
 func (OSExecutor) RunGate(repoDir, command string) (int, string, error) {
 	cmd := exec.Command("sh", "-c", command)
 	cmd.Dir = repoDir
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	// Backend diagnostics must never be interpreted as evidence.
-	cmd.Stderr = nil
-	err := cmd.Run()
-	return exitCodeFromErr(err), strings.TrimSpace(out.String()), nil
+	exitCode, out, _ := runWithDiagnostics(cmd, "gate")
+	return exitCode, string(out), nil
 }
 
 func (OSExecutor) RunSafeOutput(repoDir, stageID, sopsEnvFile string) (int, string, error) {

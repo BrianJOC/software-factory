@@ -28,7 +28,7 @@ stages:
 
   - id: "verify_diff"
     kind: "deterministic_gate"
-    command: "verify-gate provenance --base origin/main --out .trellis/tmp/provenance.receipt.json && verify-gate diff-integrity --base origin/main --head HEAD --out .trellis/tmp/diff-integrity.receipt.json"
+    command: 'base=$(git rev-parse --verify --end-of-options "${TRELLIS_SLICE_BASE:-origin/main}^{commit}") || exit 2; verify-gate provenance --base "$base" --out .trellis/tmp/provenance.receipt.json && verify-gate diff-integrity --base "$base" --head HEAD --out .trellis/tmp/diff-integrity.receipt.json'
     execution_boundary: "out_of_band"
     required_gates: ["G1_provenance", "G2_test_integrity"]
     goal_gate: true
@@ -38,7 +38,7 @@ stages:
 
   - id: "verify_blast_radius"
     kind: "deterministic_gate"
-    command: "verify-gate blast-radius --ticket .trellis/tickets/active.md --base origin/main --head HEAD --out .trellis/tmp/blast-radius.receipt.json"
+    command: 'base=$(git rev-parse --verify --end-of-options "${TRELLIS_SLICE_BASE:-origin/main}^{commit}") || exit 2; verify-gate blast-radius --ticket .trellis/tickets/active.md --base "$base" --head HEAD --out .trellis/tmp/blast-radius.receipt.json'
     execution_boundary: "out_of_band"
     required_gates: ["G5_blast_radius"]
     goal_gate: true

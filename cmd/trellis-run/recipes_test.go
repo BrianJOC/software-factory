@@ -47,6 +47,87 @@ func (g gardenCLI) passCouncil() {
 	g.complete(n.StageID)
 }
 
+func TestGardenDirectBase(t *testing.T) {
+	installTools(t)
+	for _, name := range []string{"default", "master", "stacked", "annotated-tag", "shell-ref"} {
+		t.Run(name, func(t *testing.T) {
+			g := freshGarden(t)
+			want := gitTest(t, g.root, "rev-parse", "origin/main")
+			switch name {
+			case "master":
+				gitTest(t, g.root, "update-ref", "refs/remotes/origin/master", want)
+				gitTest(t, g.root, "update-ref", "-d", "refs/remotes/origin/main")
+				t.Setenv("TRELLIS_SLICE_BASE", "origin/master")
+			case "stacked", "annotated-tag", "shell-ref":
+				want = gitTest(t, g.root, "rev-parse", "HEAD")
+				ref := "origin/stack"
+				if name == "shell-ref" {
+					ref = "origin/stack;$(echo)"
+				}
+				if name == "annotated-tag" {
+					ref = "stack-tag"
+					gitTest(t, g.root, "tag", "-a", ref, "-m", "stack base")
+				} else {
+					gitTest(t, g.root, "update-ref", "refs/remotes/"+ref, want)
+				}
+				g.change("stacked change")
+				t.Setenv("TRELLIS_SLICE_BASE", ref)
+			}
+			g.direct()
+			g.stage("principles_review")
+			n := g.next()
+			t.Logf("selected %s, next %s %s", want, n.Action, n.StageID)
+			if n.Action != "run_skill" {
+				t.Fatal(n.Instructions)
+			}
+			for _, gate := range []string{"provenance", "diff-integrity", "blast-radius"} {
+				raw, err := os.ReadFile(filepath.Join(g.root, ".trellis/tmp", gate+".receipt.json"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var receipt struct {
+					Base string `json:"base_sha"`
+				}
+				if err := json.Unmarshal(raw, &receipt); err != nil {
+					t.Fatal(err)
+				}
+				t.Logf("%s recorded %s", gate, receipt.Base)
+				if receipt.Base != want {
+					t.Errorf("%s recorded %s, want %s", gate, receipt.Base, want)
+				}
+			}
+		})
+	}
+	for _, ref := range []string{"origin/missing", "--all", "HEAD^{tree}", "HEAD", "unrelated"} {
+		t.Run(ref, func(t *testing.T) {
+			g := freshGarden(t)
+			if ref == "unrelated" {
+				sha := gitTest(t, g.root, "commit-tree", "HEAD^{tree}", "-m", "unrelated")
+				gitTest(t, g.root, "update-ref", "refs/heads/unrelated", sha)
+			}
+			t.Setenv("TRELLIS_SLICE_BASE", ref)
+			g.direct()
+			s := g.state()
+			t.Logf("base %q, stage %s, next %s", ref, s.CurrentStageID, g.next().Action)
+			if s.CurrentStageID != "verify_diff" || s.Status != "WAITING_HITL" || !strings.Contains(s.LastMessage, "INCONCLUSIVE") {
+				t.Fatalf("expected inconclusive provenance, got %s", s.LastMessage)
+			}
+		})
+	}
+	t.Run("stale", func(t *testing.T) {
+		g := freshGarden(t)
+		g.change("second change")
+		g.direct()
+		g.stage("principles_review")
+		t.Setenv("TRELLIS_SLICE_BASE", "HEAD^")
+		g.cli("resume")
+		if g.next().Action != "inspect" || !strings.Contains(g.state().LastMessage, "INCONCLUSIVE") {
+			t.Fatal("accepted stale receipts", g.state().LastMessage)
+		}
+		g.cmd(1, "trellis-run", "complete-stage", "--run", "garden", "--stage", "principles_review")
+	})
+}
+
 func TestGardenRecipes(t *testing.T) {
 	installTools(t)
 	t.Run("direct", func(t *testing.T) {
