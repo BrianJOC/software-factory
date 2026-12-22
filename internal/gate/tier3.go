@@ -105,6 +105,10 @@ func (v Tier3Inputs) factoryTarget(base, head string) (bool, error) {
 
 // CheckCheckout binds a direct change to a clean checkout without a spec.
 func CheckCheckout(repo, ref string) Receipt {
+	repo, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		return inconclusiveReceipt("provenance", "", "", err.Error())
+	}
 	v := Tier3Inputs{Repo: repo}
 	base := v.git("rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
 	c, err := gitdiff.CleanCheckout(repo, nil)
@@ -123,6 +127,13 @@ func CheckCheckout(repo, ref string) Receipt {
 
 // CheckTier3 stops the stream at the first unavailable or unsuccessful check.
 func CheckTier3(v Tier3Inputs) []Receipt {
+	// Git's working directory and every joined path (spec, contracts and
+	// submodules) must refer to the same physical checkout.
+	repo, err := filepath.EvalSymlinks(v.Repo)
+	if err != nil {
+		return []Receipt{inconclusiveReceipt("provenance", "", "", err.Error())}
+	}
+	v.Repo = repo
 	base := v.git("rev-parse", "--verify", "--end-of-options", v.Base+"^{commit}")
 	head := v.git("rev-parse", "--verify", "HEAD^{commit}")
 	stop := func(check string, err error) []Receipt {

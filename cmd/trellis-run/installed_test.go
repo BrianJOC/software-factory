@@ -339,6 +339,13 @@ func TestGardenInstalledFactoryScope(t *testing.T) {
 	// Handoff and ticket live outside the factory checkout being verified.
 	external := gardenCLI{t, dir}
 	external.cmd(0, "validate-factory", "--strict", "--check-recipes")
+	// The coordinator and the target share a spec. Only the physical target
+	// requires content_hash. Git and schema loading must select the same one.
+	g.file(schema, string(b))
+	link := filepath.Join(g.root, "target-schemas")
+	if err := os.Symlink(filepath.Join(dir, "schemas"), link); err != nil {
+		t.Fatal(err)
+	}
 	for _, factory := range []string{"", "../.."} {
 		args := []string{"tier3", "--ticket", filepath.Join(g.root, ticketRel), "--handoff", filepath.Join(g.root, handRel)}
 		if factory != "" {
@@ -349,12 +356,15 @@ func TestGardenInstalledFactoryScope(t *testing.T) {
 			args = append(args, "--factory", abs)
 		}
 		g.file(ticketRel, gardenTicket)
-		out := external.cmd(2, "verify-gate", args...)
-		if !strings.Contains(out, "content_hash") {
-			t.Fatal(out)
+		for _, path := range []string{".", link + "/.."} {
+			out := external.cmd(2, "verify-gate", append(args, "--repo", path)...)
+			if !strings.Contains(out, "content_hash") {
+				t.Fatal(out)
+			}
 		}
 		g.file(ticketRel, strings.Replace(gardenTicket, "external_refs:", "content_hash: \"sha256:"+strings.Repeat("a", 64)+"\"\nexternal_refs:", 1))
 		external.cmd(0, "verify-gate", args...)
+		external.cmd(0, "verify-gate", append(args, "--repo", link+"/..")...)
 	}
 }
 
