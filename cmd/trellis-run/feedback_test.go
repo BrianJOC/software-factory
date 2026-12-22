@@ -340,9 +340,46 @@ func TestGardenFeedbackOriginCase(t *testing.T) {
 	g.cli("verify-audit")
 }
 
+func losePRFields(t *testing.T, root string, st runner.PhaseState) {
+	t.Helper()
+	st.PullRequest, st.FeedbackBase, st.FeedbackHead = nil, "", ""
+	data, err := json.Marshal(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testFile(t, filepath.Join(root, ".trellis/runs", st.RunID, "phase-state.json"), string(data))
+}
+
+func TestGardenFeedbackLostCheckpoint(t *testing.T) {
+	installTools(t)
+	g := freshGarden(t)
+	g.reviewed()
+	file, data := prHost(t, g.root)
+	old := gitTest(t, g.root, "rev-parse", "HEAD")
+	testFile(t, file, strings.Replace(data, `"isDraft":false`, `"isDraft":true`, 1))
+	g.cli("resume", "--pr", "42")
+	g.change("feedback correction")
+	head := gitTest(t, g.root, "rev-parse", "HEAD")
+	testFile(t, file, strings.ReplaceAll(data, old, head))
+	g.cli("resume", "--pr", "42", "--reverify", head)
+	if g.next().Action != "run_ready_frontier" {
+		t.Fatal("expected fresh work on feedback")
+	}
+	losePRFields(t, g.root, g.state())
+	if n := g.next(); n.Action != "inspect" || len(n.WorkItems) != 0 {
+		t.Fatalf("issued %s after checkpoint lost the PR link", n.Action)
+	}
+	g.cli("verify-audit")
+}
+
 // The shipped safe output is a no-op. Count real callback invocations at the
 // executor boundary so a publishing implementation cannot be called twice.
 func TestFeedbackExecWriter(t *testing.T) {
+	t.Run("normal", func(t *testing.T) { checkFeedbackWriter(t, false) })
+	t.Run("lost-link", func(t *testing.T) { checkFeedbackWriter(t, true) })
+}
+
+func checkFeedbackWriter(t *testing.T, damaged bool) {
 	root := seedRunnerWorkspace(t)
 	recipe := filepath.Join(root, ".trellis/recipes/tier-3-heavy.recipe.yaml")
 	raw, err := os.ReadFile(recipe)
@@ -390,6 +427,18 @@ func TestFeedbackExecWriter(t *testing.T) {
 	resume()
 	opts.PRNumber = 0
 	opts.Reverify = ""
+	if damaged {
+		st, err = runner.Approve(root, opts.RunID, "ticket:tr-0002", "fixture", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		losePRFields(t, root, st)
+		st, err = runner.Resume(opts)
+		if err != nil || !strings.Contains(st.LastMessage, "differs from audit history") || m.outputs != 1 {
+			t.Fatalf("writer calls %d, err %v, %s", m.outputs, err, st.LastMessage)
+		}
+		return
+	}
 	approve("ticket:tr-0002")
 	if st.CurrentStageID != "expert_merge_gate" || m.outputs != 1 {
 		t.Fatalf("writer calls %d, %s", m.outputs, st.LastMessage)

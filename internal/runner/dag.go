@@ -347,14 +347,19 @@ func checkPriorSteps(repo string, st *PhaseState, rec parsedRecipe) error {
 			}
 		}
 	}
+	// A checkpoint can lose every PR field. Reconcile the audit before
+	// dispatching work or publishing, even when the link appears absent.
+	checkHistory := st.PullRequest != nil || st.FeedbackHead != "" || st.FeedbackBase != ""
 	var reviewStage string
-	if st.CurrentStageIndex < len(rec.Stages) {
-		stage := rec.Stages[st.CurrentStageIndex]
+	for i, stage := range rec.Stages {
 		if str(stage, "kind") == "pull_request_review" {
-			reviewStage = str(stage, "id")
+			checkHistory = true
+			if i == st.CurrentStageIndex {
+				reviewStage = str(stage, "id")
+			}
 		}
 	}
-	if reviewStage != "" || st.PullRequest != nil || st.FeedbackHead != "" || st.FeedbackBase != "" {
+	if checkHistory {
 		if err := checkPRHistory(repo, st, reviewStage); err != nil {
 			return err
 		}
