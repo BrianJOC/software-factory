@@ -48,6 +48,62 @@ func scopedTickets(root, id string) (string, error) {
 	return dir, nil
 }
 
+// A standalone handoff can live outside .trellis. Discover any selected
+// ticket set from both the handoff location and the supplied ticket paths.
+func checkActiveMembership(handoff, id string, inputs, files []string) error {
+	roots := map[string]bool{}
+	if dir := filepath.Dir(handoff); filepath.Base(dir) == "handoffs" {
+		roots[filepath.Join(filepath.Dir(dir), "tickets")] = true
+	}
+	for _, input := range inputs {
+		dir := filepath.Clean(input)
+		for i := 0; i < 3; i++ {
+			if filepath.Base(dir) == "tickets" {
+				roots[dir] = true
+				break
+			}
+			dir = filepath.Dir(dir)
+		}
+	}
+	for root := range roots {
+		active, err := scopedTickets(root, id)
+		if err != nil {
+			return err
+		}
+		if active == root {
+			continue
+		}
+		selected, err := os.Stat(active)
+		if err != nil {
+			return err
+		}
+		members, err := expandTicketInputs([]string{active})
+		if err != nil {
+			return err
+		}
+		visible := map[string]string{}
+		for _, name := range members {
+			visible[filepath.Base(name)] = name
+		}
+		for _, name := range files {
+			// Split without lexical cleaning so a symlink followed by ".."
+			// resolves to the parent actually used to read the file.
+			parent, base := filepath.Split(name)
+			if parent == "" {
+				parent = "."
+			}
+			dir, dirErr := os.Stat(parent)
+			actual, fileErr := os.Lstat(name)
+			expected, memberErr := os.Lstat(visible[base])
+			if dirErr != nil || fileErr != nil || memberErr != nil || !actual.Mode().IsRegular() ||
+				!os.SameFile(dir, selected) || !os.SameFile(actual, expected) {
+				return fmt.Errorf("ticket outside active handoff directory")
+			}
+		}
+	}
+	return nil
+}
+
 // CheckDecisionCoverage proves 100% of active DEC-xxx entries in handoffPath appear in ticketPaths
 // and verifies there are no blocking dependency cycles.
 func CheckDecisionCoverage(handoffPath string, ticketInputs []string, schemaDir, headSHA string) Receipt {
@@ -91,27 +147,8 @@ func CheckDecisionCoverage(handoffPath string, ticketInputs []string, schemaDir,
 	if err != nil {
 		return inconclusiveReceipt("decision-coverage", "", headSHA, err.Error())
 	}
-	// Explicit file lists and mixed inputs must respect the same active
-	// directory as automatic selection, even when a stale ticket has the same ID.
-	if filepath.Base(filepath.Dir(handoffPath)) == "handoffs" {
-		root := filepath.Join(filepath.Dir(filepath.Dir(handoffPath)), "tickets")
-		active, e := scopedTickets(root, handoffID)
-		if e != nil {
-			return inconclusiveReceipt("decision-coverage", "", headSHA, e.Error())
-		}
-		if active != root {
-			selected, e := os.Stat(active)
-			if e != nil {
-				return inconclusiveReceipt("decision-coverage", "", headSHA, e.Error())
-			}
-			for _, name := range ticketFiles {
-				dir, e := os.Stat(filepath.Dir(name))
-				fi, statErr := os.Lstat(name)
-				if e != nil || statErr != nil || !fi.Mode().IsRegular() || !os.SameFile(dir, selected) {
-					return inconclusiveReceipt("decision-coverage", "", headSHA, "ticket outside active handoff directory")
-				}
-			}
-		}
+	if err := checkActiveMembership(handoffPath, handoffID, ticketInputs, ticketFiles); err != nil {
+		return inconclusiveReceipt("decision-coverage", "", headSHA, err.Error())
 	}
 	if len(ticketFiles) == 0 {
 		return inconclusiveReceipt("decision-coverage", "", headSHA, "no ticket files found under provided --tickets paths")

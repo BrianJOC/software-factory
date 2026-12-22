@@ -124,3 +124,36 @@ func TestGardenPlanningTier2Swap(t *testing.T) {
 	}
 	g.cmd(1, "trellis-run", "complete-stage", "--run", "garden", "--stage", "slice_graph")
 }
+
+func TestGardenPlanningMembers(t *testing.T) {
+	installTools(t)
+	for _, kind := range []string{"hidden", "redirected", "standalone"} {
+		t.Run(kind, func(t *testing.T) {
+			g := freshGarden(t)
+			h := handRel
+			first := handDir + "tr-demo01.md"
+			other := strings.ReplaceAll(gardenTicket, "tr-demo01", "tr-other1")
+			g.file(first, strings.Replace(gardenTicket, "dependencies: []", "dependencies:\n  - target_id: tr-other1\n    type: blocks", 1))
+			var list string
+			switch kind {
+			case "hidden":
+				g.file(handDir+".draft.md", other)
+				list = first + "," + handDir + ".draft.md"
+			case "standalone":
+				g.file(ticketRel, other)
+				h = "handoff.yaml"
+				g.file(h, gardenHandoff)
+				list = ".trellis/tickets," + handDir
+			case "redirected":
+				outer := t.TempDir()
+				testFile(t, filepath.Join(outer, "inner", "marker"), "ok")
+				testFile(t, filepath.Join(outer, "other.md"), other)
+				if err := os.Symlink(filepath.Join(outer, "inner"), filepath.Join(g.root, handDir, "link")); err != nil {
+					t.Fatal(err)
+				}
+				list = first + "," + handDir + "link/../other.md"
+			}
+			g.cmd(2, "verify-gate", "decision-coverage", "--handoff", h, "--tickets", list)
+		})
+	}
+}
