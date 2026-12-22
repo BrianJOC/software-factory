@@ -4,16 +4,20 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os/exec"
 	"path/filepath"
 	"strings"
-
-	"github.com/BrianJOC/software-factory/internal/gitdiff"
 )
 
 // Top-level gates have no ticket pipeline. Verify the declared stream before advancing.
 func verifyDirect(repo string, required []string, output string) error {
 	dec := json.NewDecoder(strings.NewReader(output))
-	base := gitdiff.ResolveCommitSHA(repo, "origin/main")
+	// Re-resolve on resume, including peeling annotated tags to the commit the gates compared.
+	rawBase, err := exec.Command("git", "-C", repo, "rev-parse", "--verify", "--end-of-options", sliceBaseRef()+"^{commit}").Output()
+	if err != nil {
+		return fmt.Errorf("cannot resolve direct verification base")
+	}
+	base := strings.TrimSpace(string(rawBase))
 	checkout, err := InspectCheckout(repo, "")
 	if err != nil {
 		return err

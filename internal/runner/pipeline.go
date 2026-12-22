@@ -380,6 +380,13 @@ func (p *pipeline) checkObservation(r StepResult, id string, g map[string]any) e
 	return nil
 }
 
+func sliceBaseRef() string {
+	if ref := os.Getenv("TRELLIS_SLICE_BASE"); ref != "" {
+		return ref
+	}
+	return "origin/main"
+}
+
 func (p *pipeline) checkRevisionPair(base, head string) error {
 	dir := p.item.Worktree
 	if dir == "" {
@@ -392,10 +399,7 @@ func (p *pipeline) checkRevisionPair(base, head string) error {
 	if !commitID.MatchString(head) || head != wantHead {
 		return fmt.Errorf("receipt differs from assigned head")
 	}
-	wantBase := os.Getenv("TRELLIS_SLICE_BASE")
-	if wantBase == "" {
-		wantBase = "origin/main"
-	}
+	wantBase := sliceBaseRef()
 	if !commitID.MatchString(wantBase) {
 		wantBase = gitdiff.ResolveCommitSHA(dir, wantBase)
 	}
