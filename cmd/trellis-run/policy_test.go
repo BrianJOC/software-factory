@@ -122,7 +122,7 @@ func TestGardenPolicy(t *testing.T) {
 
 func TestGardenPolicyIncomplete(t *testing.T) {
 	installTools(t)
-	for _, bad := range []string{"null", "missing-state", "missing-author", "missing-commit", "unknown-state"} {
+	for _, bad := range []string{"null", "missing-state", "missing-author", "missing-commit", "unknown-state", "unknown-actor"} {
 		t.Run(bad, func(t *testing.T) {
 			g, file, data := policyGarden(t, singlePolicy)
 			two := reviewers(data, "carol", "bob")
@@ -135,6 +135,8 @@ func TestGardenPolicyIncomplete(t *testing.T) {
 				two = strings.Replace(two, `"login":"carol"`, `"login":null`, 1)
 			case "missing-commit":
 				two = strings.Replace(two, `"login":"carol"},"commit"`, `"login":"carol"},"missing"`, 1)
+			case "unknown-actor":
+				two = strings.Replace(two, `"__typename":"User"`, `"__typename":"Unknown"`, 1)
 			case "unknown-state":
 				two = strings.Replace(two, `"state":"APPROVED"`, `"state":"UNKNOWN"`, 1)
 			}
@@ -161,4 +163,28 @@ func TestGardenPolicySoloBaseChange(t *testing.T) {
 	}
 	approve()
 	g.checkPR(file, data, true)
+}
+
+func TestGardenPolicyEarlierReview(t *testing.T) {
+	installTools(t)
+	for _, tc := range []struct {
+		name, policy string
+		reviewers    []string
+	}{
+		{"peer", singlePolicy, []string{"bob"}},
+		{"roles", poolPolicy, []string{"bob", "dave"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, file, data := policyGarden(t, tc.policy)
+			current := reviewers(data, tc.reviewers...)
+			head := gitTest(t, g.root, "rev-parse", "HEAD")
+			earlier := gitTest(t, g.root, "rev-parse", "origin/main")
+			stale := strings.Replace(current, `"commit":{"oid":"`+head+`"}`, `"commit":{"oid":"`+earlier+`"}`, 1)
+			if stale == current {
+				t.Fatal("expected one earlier opinion on the unchanged PR head")
+			}
+			g.checkPR(file, stale, false)
+			g.checkPR(file, current, true)
+		})
+	}
 }

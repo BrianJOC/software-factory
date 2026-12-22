@@ -167,8 +167,11 @@ func (p githubPullRequest) verifiedReviewers() (map[string]bool, error) {
 		if r.State != "APPROVED" || !commitID.MatchString(r.Commit.OID) || strings.TrimSpace(r.Author.Login) == "" || r.Author.Type == "" {
 			return nil, fmt.Errorf("incomplete or unknown PR review")
 		}
-		if r.Author.Type != "User" {
+		if r.Author.Type == "Bot" {
 			continue
+		}
+		if r.Author.Type != "User" {
+			return nil, fmt.Errorf("unknown PR review author type")
 		}
 		if !loginPattern.MatchString(r.Author.Login) {
 			return nil, fmt.Errorf("invalid PR reviewer login")

@@ -144,7 +144,7 @@ Keep CI, the three independent reviews per ticket, runtime proof and checkout ch
 
 ### Address feedback on the linked PR
 
-When intentionally updating the same branch, commit the correction, update the linked PR, then run `trellis-run resume --run <id> --pr <number> --reverify <full-head-sha>`. The head must be a clean descendant of the previously reviewed commit and match the remote PR. The frozen specification, ticket graph and checkout identity must remain intact. Use the exact updated head for each new ticket checkout. Reverification restarts every ticket, including human ticket clearance, and needs fresh behavioral evidence, council decisions, approvals and CI. A dirty or unexplained change still stops the run. If the retry budget is exhausted, inputs change or a checkout is replaced, start a fresh run and link the existing PR.
+When intentionally updating the same branch, commit the correction, update the linked PR, then run `trellis-run resume --run <id> --pr <number> --reverify <full-head-sha>`. The head must be a clean descendant of the previously reviewed commit and match the remote PR. The frozen specification, ticket graph and checkout identity must remain intact. Verify each ticket on its scoped commit range. For example, if A changed, then B, then a correction to A, verify the correction from B to the final commit. Verify B again using the range from A to B. A ticket checked at an earlier commit must have identical content and file modes for its verified paths at the new head. Together the fresh scope receipts must cover every file changed since the previous PR revision. For every ticket, check runtime behavior in the integrated checkout and include its full `commit_sha`, `spec_hash` and a nonempty `observation` in the G3 result. Reverification restarts every ticket, including human ticket clearance, and needs fresh behavioral evidence, council decisions, approvals and CI. A dirty or unexplained change still stops the run. If the retry budget is exhausted, inputs change or a checkout is replaced, start a fresh run and link the existing PR.
 
 Update both the runner and any vendored recipe together. Keep an existing run on its original recipe and binary. Start a new run for the revised approval flow.
 
@@ -165,7 +165,7 @@ Periodically run **`/run-retro`** (or `trellis-retro digest --target . --since 1
 
 ## Installed verification
 
-The CLI includes canonical handoff, ticket and verdict schemas. An explicit `--schemas` directory adds input checks. Keep the supplied binaries and recipes together. Maintainers can regenerate compiled inputs with `./bin/go generate ./cmd/trellis-run` after editing schemas.
+The CLI includes canonical handoff, ticket and verdict schemas. An explicit `--schemas` directory adds input checks. Omit `--factory` for a standalone garden. An explicitly empty factory argument fails verification. Keep the supplied binaries and recipes together. Maintainers can regenerate compiled inputs with `./bin/go generate ./cmd/trellis-run` after editing schemas.
 
 Tier 1 verifies a clean committed checkout and validates the declared integrity and scope receipts. Tier 2 and infrastructure use the four native checks below. The infrastructure recipe also binds a secret scan of the same revisions into G4. Its runtime step, apply approval and post-apply smoke test remain separate. Run plan checks where applicable.
 

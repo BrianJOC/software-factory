@@ -18,6 +18,8 @@
 
 PR creation follows the automated council. On private repositories on GitHub Free, use a regular PR. Branch protection is optional. Default to the two designated reviewers. The trusted PR base can instead require distinct role pools, one peer, or explicit commit-bound solo owner sign-off. CI is mandatory even when the aggregate review decision is null. Use the host's trusted review configuration. Never assign reviewer identities from a builder's suggestions. Reviewers should see a demonstration, how to check the change, and the operational risks. Keep all private factory records outside the PR. The PR check is read-only and never authorizes a merge. A missing or stale result remains pending. A changed commit needs fresh verification and council review. Only for an intentional update of the linked PR use `resume --run <id> --pr <number> --reverify <full-head-sha>`. Never automate the solo owner sign-off.
 
+During reverification, rerun scoped checks for every ticket. A prior ticket commit is usable only for paths unchanged at the new head. Fresh scope receipts together must cover the entire feedback delta. Observe each ticket's behavior in the integrated coordinator checkout and include its full `commit_sha`, the frozen `spec_hash` and a nonempty `observation` in the G3 receipt.
+
 ## Subagent Context Quarantine Rule
 
 For any stage with `subagent_isolation: fresh_subagent_strip_builder_reasoning`, pass ONLY:
