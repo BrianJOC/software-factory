@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/BrianJOC/software-factory/internal/gitdiff"
-	"github.com/BrianJOC/software-factory/internal/schema"
 	"github.com/BrianJOC/software-factory/internal/yamlparse"
 )
 
@@ -208,17 +207,8 @@ func loadTicketMap(path, schemaDir string) (map[string]any, error) {
 			return nil, fmt.Errorf("parse ticket YAML %s: %w", path, err)
 		}
 	}
-	if schemaDir != "" {
-		sp := filepath.Join(schemaDir, "ticket.schema.json")
-		if _, err := os.Stat(sp); err == nil {
-			v, err := schema.LoadFile(sp)
-			if err != nil {
-				return nil, err
-			}
-			if errs := v.Validate(parsed); len(errs) > 0 {
-				return nil, fmt.Errorf("ticket %s schema errors: %s", path, strings.Join(errs, "; "))
-			}
-		}
+	if err := validateContract(schemaDir, "ticket", path, parsed); err != nil {
+		return nil, err
 	}
 	m, ok := parsed.(map[string]any)
 	if !ok {
@@ -243,17 +233,8 @@ func loadHandoffMap(path, schemaDir string) (map[string]any, error) {
 			return nil, fmt.Errorf("parse YAML handoff %s: %w", path, err)
 		}
 	}
-	if schemaDir != "" {
-		sp := filepath.Join(schemaDir, "handoff.schema.json")
-		if _, err := os.Stat(sp); err == nil {
-			v, err := schema.LoadFile(sp)
-			if err != nil {
-				return nil, err
-			}
-			if errs := v.Validate(parsed); len(errs) > 0 {
-				return nil, fmt.Errorf("handoff %s schema errors: %s", path, strings.Join(errs, "; "))
-			}
-		}
+	if err := validateContract(schemaDir, "handoff", path, parsed); err != nil {
+		return nil, err
 	}
 	m, ok := parsed.(map[string]any)
 	if !ok {

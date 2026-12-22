@@ -126,8 +126,15 @@ func CheckTier3(v Tier3Inputs) []Receipt {
 		return stop("contract-check", err)
 	}
 	targetMode := "garden"
-	roots := []string{v.Factory}
-	if isFactory {
+	validation := "embedded"
+	var roots []string
+	if v.Factory != "" {
+		roots = append(roots, v.Factory)
+	}
+	if isFactory && v.Factory == "" {
+		targetMode = "strict"
+		roots = append(roots, v.Repo)
+	} else if isFactory {
 		targetMode = "strict"
 		source, e1 := os.Stat(v.Factory)
 		target, e2 := os.Stat(v.Repo)
@@ -139,6 +146,7 @@ func CheckTier3(v Tier3Inputs) []Receipt {
 		}
 	}
 	for i, root := range roots {
+		validation = "strict"
 		name := "factory"
 		if i > 0 {
 			name = "target"
@@ -200,7 +208,7 @@ func CheckTier3(v Tier3Inputs) []Receipt {
 	g4.Check = "contract-check"
 	g4.BaseSHA = base
 	g4.ReceiptID = ""
-	g4.Details = map[string]any{"factory_validation": "strict", "target_validation": targetMode, "factory_root_is_target": isFactory && len(roots) == 1, "decision_coverage": g4.Details}
+	g4.Details = map[string]any{"factory_validation": validation, "target_validation": targetMode, "factory_root_is_target": isFactory && len(roots) == 1, "decision_coverage": g4.Details}
 	if err := g4.Finalize(); err != nil {
 		return stop("contract-check", err)
 	}

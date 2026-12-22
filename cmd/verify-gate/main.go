@@ -39,15 +39,16 @@ func run(args []string) int {
 		if fs.Parse(rest) != nil || fs.NArg() != 0 || *handoff == "" || *ticket == "" {
 			return gate.ExitInconclusive
 		}
-		if *root == "" {
-			*root = *repo
+		schemas := gate.BundledContracts
+		if *root != "" {
+			schemas = filepath.Join(*root, "schemas")
 		}
 		if *base == "" {
 			*base = "origin/main"
 		}
 		checks := gate.CheckTier3(gate.Tier3Inputs{
 			Repo: *repo, Ticket: *ticket, Handoff: *handoff, Base: *base,
-			ExpectedHead: os.Getenv("TRELLIS_SLICE_HEAD"), Schemas: filepath.Join(*root, "schemas"), Factory: *root,
+			ExpectedHead: os.Getenv("TRELLIS_SLICE_HEAD"), Schemas: schemas, Factory: *root,
 			ValidateContracts: func(dir string) int {
 				cmd := exec.Command("validate-factory", "--root", dir, "--strict", "--check-recipes")
 				if err := cmd.Run(); err != nil {
@@ -90,12 +91,15 @@ func run(args []string) int {
 		repo := fs.String("repo", ".", "git repository directory")
 		ticket := fs.String("ticket", "", "path to ticket (.md or .json)")
 		handoff := fs.String("handoff", "", "optional path to handoff.yaml")
-		schemas := fs.String("schemas", "schemas", "path to schemas directory")
+		schemas := fs.String("schemas", gate.BundledContracts, "additional schema directory (canonical schemas are built in)")
 		base := fs.String("base", "", "base git ref")
 		head := fs.String("head", "", "head git ref")
 		changed := fs.String("changed-files", "", "comma-separated changed file paths (overrides git diff)")
 		out := fs.String("out", "", "optional path to write JSON receipt")
 		if err := fs.Parse(rest); err != nil {
+			return gate.ExitInconclusive
+		}
+		if *schemas == "" {
 			return gate.ExitInconclusive
 		}
 		if *ticket == "" {
@@ -118,9 +122,12 @@ func run(args []string) int {
 		repo := fs.String("repo", ".", "git repository directory")
 		handoff := fs.String("handoff", "", "path to handoff.yaml")
 		tickets := fs.String("tickets", "", "comma-separated ticket files or directories")
-		schemas := fs.String("schemas", "schemas", "path to schemas directory")
+		schemas := fs.String("schemas", gate.BundledContracts, "additional schema directory (canonical schemas are built in)")
 		out := fs.String("out", "", "optional path to write JSON receipt")
 		if err := fs.Parse(rest); err != nil {
+			return gate.ExitInconclusive
+		}
+		if *schemas == "" {
 			return gate.ExitInconclusive
 		}
 		if *handoff == "" || *tickets == "" {

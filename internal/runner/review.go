@@ -151,6 +151,22 @@ func prepareCouncil(repo string, st *PhaseState, rec parsedRecipe, index int, cr
 	}
 	for _, path := range schemas {
 		data, err := readLocal(repo, path)
+		if path == canonicalVerdict && defaultEmbeddedFS != nil {
+			canonical, e := fs.ReadFile(defaultEmbeddedFS, canonicalVerdict)
+			if e != nil {
+				return nil, e
+			}
+			if err == nil && !bytes.Equal(data, canonical) {
+				local, e := schema.Parse(data)
+				if e != nil {
+					return nil, e
+				}
+				c.validators = append(c.validators, local)
+			} else if err != nil && !os.IsNotExist(err) {
+				return nil, err
+			}
+			data, err = canonical, nil
+		}
 		if err != nil {
 			return nil, err
 		}
