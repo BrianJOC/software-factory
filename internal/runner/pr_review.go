@@ -201,6 +201,11 @@ func checkPullRequest(repo string, st *PhaseState, rec parsedRecipe, number int)
 	if old != nil && (old.Number != number || !strings.EqualFold(old.Repository, repository)) {
 		return fmt.Errorf("this run is already linked to a different PR")
 	}
+	if old != nil {
+		// GitHub treats case variants as the same repository. Keep the
+		// spelling already recorded in the audit log.
+		repository = old.Repository
+	}
 	p, err := fetchPR(repository, number)
 	if err != nil {
 		return err
@@ -209,7 +214,7 @@ func checkPullRequest(repo string, st *PhaseState, rec parsedRecipe, number int)
 		return fmt.Errorf("PR base or revision differs from the reviewed change")
 	}
 	ref := PullRequestRef{Repository: repository, Number: number, Base: p.BaseRefName, Head: p.HeadRefOID}
-	if old == nil || *old != ref {
+	if old == nil {
 		detail := fmt.Sprintf("%s base=%s head=%s", ref.url(), ref.Base, ref.Head)
 		if err := recordReviewOnce(repo, st.RunID, "PR_LINKED", st.CurrentStageID, detail); err != nil {
 			return err

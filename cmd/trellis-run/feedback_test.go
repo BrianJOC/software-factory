@@ -316,3 +316,82 @@ func TestGardenFeedbackDamagedState(t *testing.T) {
 		t.Fatal(g.state().LastMessage)
 	}
 }
+
+func TestGardenFeedbackOriginCase(t *testing.T) {
+	installTools(t)
+	g := freshGarden(t)
+	g.reviewed()
+	file, data := prHost(t, g.root)
+	old := gitTest(t, g.root, "rev-parse", "HEAD")
+	testFile(t, file, strings.Replace(data, `"isDraft":false`, `"isDraft":true`, 1))
+	g.cli("resume", "--pr", "42")
+	gitTest(t, g.root, "remote", "set-url", "origin", "git@github.com:Org/Garden.git")
+	g.change("same repository after feedback")
+	head := gitTest(t, g.root, "rev-parse", "HEAD")
+	testFile(t, file, strings.ReplaceAll(data, old, head))
+	g.cli("resume", "--pr", "42", "--reverify", head)
+	g.work("build")
+	g.work("verify_live_runtime")
+	g.council()
+	g.cli("resume", "--pr", "42")
+	if g.state().Status != "COMPLETED" || g.state().PullRequest.Repository != "org/garden" {
+		t.Fatal(g.state().LastMessage)
+	}
+	g.cli("verify-audit")
+}
+
+// The shipped safe output is a no-op. Count real callback invocations at the
+// executor boundary so a publishing implementation cannot be called twice.
+func TestFeedbackExecWriter(t *testing.T) {
+	root := seedRunnerWorkspace(t)
+	recipe := filepath.Join(root, ".trellis/recipes/tier-3-heavy.recipe.yaml")
+	raw, err := os.ReadFile(recipe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testFile(t, recipe, strings.ReplaceAll(string(raw), "emit_release_pr", "publish_revision"))
+	seedReviewTarget(t, root)
+	t.Setenv("TRELLIS_SLICE_HEAD", "")
+	t.Setenv("TRELLIS_SLICE_BASE", strings.Repeat("1", 40))
+	m := &mockExecutor{reviewer: fixtureReviewer(t, "PASS")}
+	opts := runner.RunOptions{RepoDir: root, RunID: "writer", RecipePath: "tier-3-heavy", Mode: runner.ModeExec, Executor: m}
+	st, err := runner.Start(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resume := func() {
+		t.Helper()
+		st, err = runner.Resume(opts)
+		if err != nil {
+			t.Fatal(err, st.LastMessage)
+		}
+	}
+	approve := func(gate string) {
+		t.Helper()
+		if _, err = runner.Approve(root, opts.RunID, gate, "fixture", ""); err != nil {
+			t.Fatal(err, st.LastMessage)
+		}
+		resume()
+	}
+	for _, s := range []string{"handoff_approval", "architecture_approval", "ticket:tr-0002"} {
+		approve(s)
+	}
+	if m.outputs != 1 || st.CurrentStageID != "expert_merge_gate" {
+		t.Fatal(m.outputs, st.LastMessage)
+	}
+	file, data := prHost(t, root)
+	old := gitTest(t, root, "rev-parse", "HEAD")
+	testFile(t, file, strings.Replace(data, `"isDraft":false`, `"isDraft":true`, 1))
+	opts.PRNumber = 42
+	resume()
+	gitTest(t, root, "commit", "--allow-empty", "-qm", "feedback")
+	opts.Reverify = gitTest(t, root, "rev-parse", "HEAD")
+	testFile(t, file, strings.ReplaceAll(data, old, opts.Reverify))
+	resume()
+	opts.PRNumber = 0
+	opts.Reverify = ""
+	approve("ticket:tr-0002")
+	if st.CurrentStageID != "expert_merge_gate" || m.outputs != 1 {
+		t.Fatalf("writer calls %d, %s", m.outputs, st.LastMessage)
+	}
+}

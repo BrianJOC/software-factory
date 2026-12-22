@@ -581,7 +581,9 @@ func Resume(opts RunOptions) (PhaseState, error) {
 			st.CurrentStageIndex++
 		case "safe_output":
 			// A repeated council must reuse its existing PR.
-			if st.Mode == ModeExec && !(stageID == "emit_release_pr" && st.PullRequest != nil) {
+			next := st.CurrentStageIndex + 1
+			linkedOutput := st.PullRequest != nil && next < len(rec.Stages) && str(rec.Stages[next], "kind") == "pull_request_review"
+			if st.Mode == ModeExec && !linkedOutput {
 				code, out, err := exec.RunSafeOutput(absRepo, stageID, opts.SopsEnvFile)
 				if err != nil || code != 0 {
 					return failRun(absRepo, &st, stageID, fmt.Sprintf("safe_output failed (code=%d): %v %s", code, err, out))
