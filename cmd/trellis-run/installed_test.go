@@ -299,3 +299,52 @@ func TestGardenInstalledExplicitInputs(t *testing.T) {
 		g.cmd(2, "verify-gate", "decision-coverage", "--tickets", ".trellis/tickets", "--handoff", handRel)
 	})
 }
+
+func TestGardenInstalledFactoryScope(t *testing.T) {
+	installTools(t)
+	g := freshGarden(t)
+	for _, name := range []string{"skills", "schemas", ".trellis/recipes"} {
+		if err := os.CopyFS(filepath.Join(g.root, name), os.DirFS(filepath.Join("../..", name))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"plugin.json", "AGENTS.md", ".trellis/model-routing.yaml", ".gitignore"} {
+		b, err := os.ReadFile(filepath.Join("../..", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.file(name, string(b))
+	}
+	schema := "schemas/ticket.schema.json"
+	b, err := os.ReadFile(filepath.Join(g.root, schema))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.file(schema, strings.Replace(string(b), `"required": [`, `"required": ["content_hash",`, 1))
+	gitTest(t, g.root, "add", ".")
+	gitTest(t, g.root, "commit", "-qm", "factory requiring ticket content hash")
+	gitTest(t, g.root, "update-ref", "refs/remotes/origin/main", "HEAD")
+	g.change("next release")
+	dir := filepath.Join(t.TempDir(), "target")
+	gitTest(t, g.root, "worktree", "add", "--detach", dir, "HEAD")
+	// Handoff and ticket live outside the factory checkout being verified.
+	external := gardenCLI{t, dir}
+	external.cmd(0, "validate-factory", "--strict", "--check-recipes")
+	for _, factory := range []string{"", "../.."} {
+		args := []string{"tier3", "--ticket", filepath.Join(g.root, ticketRel), "--handoff", filepath.Join(g.root, handRel)}
+		if factory != "" {
+			abs, err := filepath.Abs(factory)
+			if err != nil {
+				t.Fatal(err)
+			}
+			args = append(args, "--factory", abs)
+		}
+		g.file(ticketRel, gardenTicket)
+		out := external.cmd(2, "verify-gate", args...)
+		if !strings.Contains(out, "content_hash") {
+			t.Fatal(out)
+		}
+		g.file(ticketRel, strings.Replace(gardenTicket, "external_refs:", "content_hash: \"sha256:"+strings.Repeat("a", 64)+"\"\nexternal_refs:", 1))
+		external.cmd(0, "verify-gate", args...)
+	}
+}

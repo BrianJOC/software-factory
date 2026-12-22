@@ -123,6 +123,9 @@ func CheckCheckout(repo, ref string) Receipt {
 
 // CheckTier3 stops the stream at the first unavailable or unsuccessful check.
 func CheckTier3(v Tier3Inputs) []Receipt {
+	if v.Schemas == "" {
+		v.Schemas = BundledContracts
+	}
 	base := v.git("rev-parse", "--verify", "--end-of-options", v.Base+"^{commit}")
 	head := v.git("rev-parse", "--verify", "HEAD^{commit}")
 	stop := func(check string, err error) []Receipt {
@@ -210,9 +213,23 @@ func CheckTier3(v Tier3Inputs) []Receipt {
 	if err != nil {
 		return stop("contract-check", err)
 	}
+	// A coordinator can supply inputs outside this checkout. Strict factory
+	// validation cannot discover those files by walking the target alone.
+	targetSchemas := filepath.Join(v.Repo, "schemas")
+	checkTarget := isFactory && targetSchemas != v.Schemas
+	if checkTarget {
+		if _, err := loadHandoffMap(v.Handoff, targetSchemas); err != nil {
+			return stop("contract-check", err)
+		}
+	}
 	seen := map[string]bool{}
 	assigned := false
 	for _, path := range files {
+		if checkTarget {
+			if _, err := loadTicketMap(path, targetSchemas); err != nil {
+				return stop("contract-check", err)
+			}
+		}
 		t, err := loadTicketMap(path, v.Schemas)
 		if err != nil {
 			return stop("contract-check", err)
