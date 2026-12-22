@@ -280,3 +280,18 @@ func TestGardenInstalledContracts(t *testing.T) {
 		t.Fatal("run go generate ./cmd/trellis-run to refresh installed input contracts")
 	}
 }
+
+func TestGardenInstalledExplicitInputs(t *testing.T) {
+	installTools(t)
+	t.Run("empty-factory", func(t *testing.T) {
+		g := freshGarden(t)
+		t.Setenv("TRELLIS_FACTORY_ROOT", "unavailable")
+		g.cmd(2, "verify-gate", "tier3", "--ticket", ticketRel, "--handoff", handRel, "--factory=")
+	})
+	t.Run("bad-handoff", func(t *testing.T) {
+		g := freshGarden(t)
+		g.file(handRel, strings.Replace(gardenHandoff, "owner:", "missing:", 1))
+		g.cmd(2, "verify-gate", "tier3", "--ticket", ticketRel, "--handoff", handRel)
+		g.cmd(2, "verify-gate", "decision-coverage", "--tickets", ".trellis/tickets", "--handoff", handRel)
+	})
+}

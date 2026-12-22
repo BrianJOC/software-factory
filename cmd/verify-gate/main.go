@@ -34,22 +34,29 @@ func run(args []string) int {
 		repo := fs.String("repo", ".", "clean ticket checkout")
 		base := fs.String("base", os.Getenv("TRELLIS_SLICE_BASE"), "trusted slice base, defaults to origin/main")
 		secrets := fs.Bool("secrets", false, "include secret-guard in the contract check")
-		root := fs.String("factory", os.Getenv("TRELLIS_FACTORY_ROOT"), "factory root containing contracts and schemas")
+		root := os.Getenv("TRELLIS_FACTORY_ROOT")
+		fs.Func("factory", "factory root containing contracts and schemas", func(value string) error {
+			if strings.TrimSpace(value) == "" {
+				return fmt.Errorf("explicit factory root must be nonempty")
+			}
+			root = value
+			return nil
+		})
 		ticket := fs.String("ticket", "", "assigned ticket path")
 		handoff := fs.String("handoff", "", "active handoff path")
 		if fs.Parse(rest) != nil || fs.NArg() != 0 || *handoff == "" || *ticket == "" {
 			return gate.ExitInconclusive
 		}
 		schemas := gate.BundledContracts
-		if *root != "" {
-			schemas = filepath.Join(*root, "schemas")
+		if root != "" {
+			schemas = filepath.Join(root, "schemas")
 		}
 		if *base == "" {
 			*base = "origin/main"
 		}
 		checks := gate.CheckTier3(gate.Tier3Inputs{
 			Repo: *repo, Ticket: *ticket, Handoff: *handoff, Base: *base,
-			ExpectedHead: os.Getenv("TRELLIS_SLICE_HEAD"), Schemas: schemas, Factory: *root, Secrets: *secrets,
+			ExpectedHead: os.Getenv("TRELLIS_SLICE_HEAD"), Schemas: schemas, Factory: root, Secrets: *secrets,
 			ValidateContracts: func(dir string) int {
 				cmd := exec.Command("validate-factory", "--root", dir, "--strict", "--check-recipes")
 				if err := cmd.Run(); err != nil {
