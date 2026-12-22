@@ -144,7 +144,40 @@ Keep CI, the three independent reviews per ticket, runtime proof and checkout ch
 
 ### Address feedback on the linked PR
 
-When intentionally updating the same branch, commit the correction, update the linked PR, then run `trellis-run resume --run <id> --pr <number> --reverify <full-head-sha>`. The head must be a clean descendant of the previously reviewed commit and match the remote PR. The frozen specification, ticket graph and checkout identity must remain intact. Verify each ticket on its scoped commit range. For example, if A changed, then B, then a correction to A, verify the correction from B to the final commit. Verify B again using the range from A to B. A ticket checked at an earlier commit must have identical content and file modes for its verified paths at the new head. Together the fresh scope receipts must cover every file changed since the previous PR revision. For every ticket, check runtime behavior in the integrated checkout and include its full `commit_sha`, `spec_hash` and a nonempty `observation` in the G3 result. Reverification restarts every ticket, including human ticket clearance, and needs fresh behavioral evidence, council decisions, approvals and CI. A dirty or unexplained change still stops the run. If a saved PR link, feedback range or owner approval disagrees with the run history, stop for inspection. If the retry budget is exhausted, inputs change or a checkout is replaced, start a fresh run and link the existing PR.
+Keep the same PR. While review is pending, make a follow-up commit in the original checkout and push it to the linked branch. Confirm the working tree is clean and the PR head matches local `HEAD`. Use `trellis-run resume --run <id> --pr <number> --reverify <full-head-sha>`. For PR 42, Git supplies the full SHA.
+
+```bash
+trellis-run resume --run market-settlement --pr 42 --reverify "$(git rev-parse HEAD)"
+trellis-run next --run market-settlement
+```
+
+| Change since review | `next` after the command | Recovery |
+| --- | --- | --- |
+| The new commit descends from the reviewed head, including through a merge | `run_ready_frontier` for ready automated tickets | Reverify every ticket in this run. |
+| An amend or rebase removed the reviewed head from the new history | `inspect` after “expected the exact clean descendant” | Start a new run on the rewritten branch. |
+| The checkout was recreated or its Git `HEAD` file was replaced, even with identical bytes | `inspect` after “receipt differs from the physical checkout” | Start a new run in the replacement checkout. |
+
+Keep the frozen spec, ticket graph and verified checkouts intact. G1 uses Unix device and inode numbers for the checkout, Git directory and Git `HEAD` file, plus the file's modification time. This depends on stable filesystem metadata. A copy or remount can invalidate evidence even at the same path and commit. The current implementation requires platforms that expose these fields through Go's `syscall.Stat_t`.
+
+1. Obtain any required human ticket clearance again. Rebuild each ticket and rerun provenance (G1), test integrity (G2), contract checks (G4) and scope checks (G5). Together the fresh G5 receipts must cover every changed file since the previous PR head.
+2. Verify each ticket's own range. If A landed, then B, then a correction to A, check the correction from B to the new head and B from A to B. Paths verified at an earlier commit must still have identical content and file modes at the new head.
+3. For each ticket, observe runtime behavior on the integrated PR head. Include its full `commit_sha`, the frozen `spec_hash` and a nonempty `observation` in fresh G3 evidence.
+4. Repeat the three council reviews per ticket. At `check_pr_review`, run `trellis-run resume --run market-settlement --pr 42` again. CI and the configured approvals, including any solo sign-off, must cover the new revision.
+
+**Starting a new run.** Preserve the old run and audit history. Use a new ID if ancestry or checkout identity was lost, inputs changed or retries ran out. The runner can reuse a matching spec draft. Add `--fresh` only to repeat intake and drafting.
+
+```bash
+trellis-run start --run-id market-settlement-retry --recipe tier-3-heavy
+trellis-run next --run market-settlement-retry
+```
+
+Follow `next` through fresh approvals, ticket verification and council review. At `open_draft_pr`, confirm that PR 42's head matches the commit the council reviewed. Link that existing PR directly and keep it through CI and review.
+
+```bash
+trellis-run resume --run market-settlement-retry --pr 42
+```
+
+Stop for inspection if the checkout is dirty, a change is unexplained or the saved PR link, feedback range or owner approval disagrees with the run history.
 
 Update both the runner and any vendored recipe together. Keep an existing run on its original recipe and binary. Start a new run for the revised approval flow.
 

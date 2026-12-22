@@ -24,6 +24,175 @@ func (g gardenCLI) reviewed() {
 	g.council()
 }
 
+func TestGardenFeedbackRecoveryGuide(t *testing.T) {
+	usage, err := os.ReadFile("../../docs/USAGE.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, _ := strings.Cut(string(usage), "### Address feedback on the linked PR\n")
+	guide, _, _ := strings.Cut(rest, "\n### ")
+	const reverify = `trellis-run resume --run market-settlement --pr 42 --reverify "$(git rev-parse HEAD)"`
+	const start = "trellis-run start --run-id market-settlement-retry --recipe tier-3-heavy"
+	const link = "trellis-run resume --run market-settlement-retry --pr 42"
+	for _, command := range []string{reverify, "trellis-run next --run market-settlement", start, "trellis-run next --run market-settlement-retry", link} {
+		if !strings.Contains(guide, "\n"+command+"\n") {
+			t.Fatalf("missing runnable feedback example %q", command)
+		}
+	}
+
+	installTools(t)
+	for _, tc := range []struct{ name, reason string }{
+		{"descendant", ""},
+		{"amended", "expected the exact clean descendant"},
+		{"replaced-checkout", "receipt differs from the physical checkout"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, file, data := policyGarden(t, soloPolicy)
+			old := gitTest(t, g.root, "rev-parse", "HEAD")
+			g.checkPR(file, data, false)
+			g.cli("approve", "--stage", "expert_merge_gate", "--approver", "alice", "--commit", old)
+			const state = ".trellis/runs/garden/phase-state.json"
+			const audit = ".trellis/runs/garden/audit.jsonl"
+			before, history := g.readFile(state), g.readFile(audit)
+			if tc.name == "amended" {
+				g.file("check.py", "# correction\n")
+				gitTest(t, g.root, "commit", "--amend", "-qam", "correction")
+			} else {
+				g.change("correction")
+			}
+			if tc.name == "replaced-checkout" {
+				g.file(".git/replacement", g.readFile(".git/HEAD"))
+				if err := os.Rename(filepath.Join(g.root, ".git/replacement"), filepath.Join(g.root, ".git/HEAD")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			head := gitTest(t, g.root, "rev-parse", "HEAD")
+			testFile(t, file, strings.ReplaceAll(data, old, head))
+			// Supply the fixture ID and Git's actual result without passing Markdown to a shell.
+			command := strings.NewReplacer("market-settlement", "garden", `"$(git rev-parse HEAD)"`, head).Replace(reverify)
+			args := strings.Fields(command)[1:]
+			wantHead := head
+			if tc.reason != "" {
+				out := g.cmd(1, "trellis-run", args...)
+				n := g.next()
+				if !strings.Contains(out, tc.reason) || n.Action != "inspect" || n.ResumeCommand != "" || n.ApproveCommand != "" {
+					t.Fatalf("expected inspection for %q, got %s, %s", tc.reason, n.Action, out)
+				}
+				t.Logf("%s, next %s", tc.reason, n.Action)
+				restartFeedbackRun(g, start, link, head)
+				wantHead = old
+				if g.readFile(state) != before || g.readFile(audit) != history {
+					t.Fatal("blocked run's checkpoint or audit changed")
+				}
+			} else {
+				g.cmd(0, "trellis-run", args...)
+				checkFeedbackRetry(g, old, head)
+			}
+			if ref := g.state().PullRequest; ref == nil || ref.Number != 42 || ref.Head != wantHead || strings.Count(g.readFile(audit), `"event":"PR_LINKED"`) != 1 {
+				t.Fatal("expected one link to PR 42 at", wantHead)
+			}
+			g.cli("verify-audit")
+		})
+	}
+}
+
+func (g gardenCLI) readFile(path string) string {
+	g.t.Helper()
+	raw, err := os.ReadFile(filepath.Join(g.root, path))
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func checkFeedbackRetry(g gardenCLI, old, head string) {
+	t := g.t
+	t.Helper()
+	n := g.next()
+	if n.Action != "run_ready_frontier" || len(n.WorkItems) != 1 || n.WorkItems[0].Attempt != 2 {
+		t.Fatal("expected a fresh attempt", n)
+	}
+	g.work("build")
+	w := oneWork(t, g.root, "garden")
+	g.runtimeResult(w, "", old, "old revision")
+	if out := g.cmd(1, "trellis-run", strings.Fields(w.CompleteCommand)[1:]...); !strings.Contains(out, "stale behavioral observation") {
+		t.Fatal(out)
+	}
+	g.work("verify_live_runtime")
+	g.council()
+	if g.next().Action != "check_pr_review" {
+		t.Fatal("expected the linked PR after fresh review")
+	}
+	g.cli("resume", "--pr", "42")
+	if n := g.next(); n.Action != "human_approval" || !strings.Contains(n.ApproveCommand, head) {
+		t.Fatal("missing fresh sign-off", n)
+	}
+	t.Log("run_ready_frontier, fresh G3 and council, check_pr_review on PR 42, new sign-off required")
+}
+
+func restartFeedbackRun(g gardenCLI, start, link, head string) {
+	t := g.t
+	t.Helper()
+	const id = "market-settlement-retry"
+	next := func() runner.NextAction {
+		t.Helper()
+		var n runner.NextAction
+		if err := json.Unmarshal([]byte(g.cmd(0, "trellis-run", "next", "--run", id)), &n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	var st runner.PhaseState
+	if err := json.Unmarshal([]byte(g.cmd(0, "trellis-run", strings.Fields(start)[1:]...)), &st); err != nil ||
+		st.RunID != id || st.CurrentStageID != "handoff_approval" || len(st.Approvals) != 0 || st.PullRequest != nil {
+		t.Fatal("expected fresh handoff approval", err, st)
+	}
+	for _, stage := range []string{"handoff_approval", "architecture_approval"} {
+		g.cmd(0, "trellis-run", "approve", "--run", id, "--stage", stage, "--approver", "fixture")
+		g.cmd(0, "trellis-run", "resume", "--run", id)
+	}
+	g.cmd(0, "trellis-run", "complete-stage", "--run", id, "--stage", "slice_graph")
+	for _, step := range []string{"build", "verify_live_runtime"} {
+		if err := json.Unmarshal([]byte(g.cmd(0, "trellis-run", "resume", "--run", id)), &st); err != nil {
+			t.Fatal(err)
+		}
+		w := oneWork(t, g.root, id)
+		if w.StepID != step || w.Attempt != 1 {
+			t.Fatal("expected fresh work", w)
+		}
+		if step == "build" {
+			writeResult(t, g.root, st, w, "")
+		} else {
+			g.observedResult(st, w, "", head, gitTest(t, g.root, "show", "HEAD:check.py"))
+		}
+		g.cmd(0, "trellis-run", strings.Fields(w.CompleteCommand)[1:]...)
+	}
+	g.cmd(0, "trellis-run", "resume", "--run", id)
+	n := next()
+	if len(n.ReviewRequests) != 3 {
+		t.Fatal("missing fresh council", n)
+	}
+	for _, req := range n.ReviewRequests {
+		raw, err := json.Marshal(makeVerdict(t, filepath.Join(g.root, req.PacketPath), req.Skill, "PASS"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.file(req.VerdictPath, string(raw))
+	}
+	g.cmd(0, "trellis-run", strings.Fields(n.CompleteCommand)[1:]...)
+	g.cmd(0, "trellis-run", "resume", "--run", id)
+	if n := next(); n.Action != "open_draft_pr" {
+		t.Fatal("expected the first PR prompt for the new run", n)
+	}
+	var linked runner.PhaseState
+	if err := json.Unmarshal([]byte(g.cmd(0, "trellis-run", strings.Fields(link)[1:]...)), &linked); err != nil ||
+		linked.PullRequest == nil || linked.PullRequest.Number != 42 || linked.PullRequest.Head != head || linked.Solo == nil {
+		t.Fatal("expected PR 42 awaiting new sign-off", err, linked)
+	}
+	g.cmd(0, "trellis-run", "verify-audit", "--run", id)
+	t.Log("new run linked PR 42, new sign-off required")
+}
+
 func TestGardenFeedback(t *testing.T) {
 	installTools(t)
 	g := freshGarden(t)
