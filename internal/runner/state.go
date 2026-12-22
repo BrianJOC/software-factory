@@ -37,6 +37,8 @@ type ApprovalRecord struct {
 
 // PhaseState persists durable state-machine checkpoints in .trellis/runs/<run_id>/phase-state.json.
 type PhaseState struct {
+	FeedbackHead      string `json:"feedback_head,omitempty"`
+	retiringHead      string
 	PullRequest       *PullRequestRef           `json:"pull_request,omitempty"`
 	PreparedSpec      *Artifact                 `json:"prepared_spec,omitempty"`
 	PostCheck         string                    `json:"post_check_in_flight,omitempty"`

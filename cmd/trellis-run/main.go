@@ -121,6 +121,7 @@ func run(args []string) int {
 
 	case "resume":
 		fs := flag.NewFlagSet("resume", flag.ContinueOnError)
+		reverify := fs.String("reverify", "", "restart verification for an intentional new head on the linked PR")
 		var number int
 		fs.Func("pr", "read GitHub pull request reviews and checks for this number", func(raw string) error {
 			n, err := strconv.Atoi(raw)
@@ -142,7 +143,7 @@ func run(args []string) int {
 			return 2
 		}
 		st, err := runner.Resume(runner.RunOptions{
-			PRNumber:     number,
+			PRNumber: number, Reverify: *reverify,
 			ExecuteGates: *gates,
 			RepoDir:      *repo,
 			RunID:        *runID,

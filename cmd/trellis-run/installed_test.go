@@ -205,14 +205,15 @@ func (g gardenCLI) build(recipe string) {
 	g.complete("slice_graph")
 	g.work("build")
 }
-func (g gardenCLI) work(step string) {
+func (g gardenCLI) work(step string) { g.t.Helper(); g.workIn(step, "") }
+func (g gardenCLI) workIn(step, dir string) {
 	g.t.Helper()
 	n := g.next()
 	if len(n.WorkItems) != 1 || n.WorkItems[0].StepID != step {
 		g.t.Fatalf("want %s, got %s %s", step, n.Action, g.state().LastMessage)
 	}
 	w := n.WorkItems[0]
-	writeResult(g.t, g.root, g.state(), w, "")
+	writeResult(g.t, g.root, g.state(), w, dir)
 	g.cli("complete-stage", "--stage", n.StageID, "--ticket", w.TicketID, "--step", step, "--attempt", strconv.Itoa(w.Attempt))
 	g.cli("resume")
 }

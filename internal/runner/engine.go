@@ -24,6 +24,7 @@ func SetDefaultEmbeddedFS(fsys fs.FS) {
 // RunOptions controls trellis-run execution.
 type RunOptions struct {
 	PRNumber     int
+	Reverify     string
 	ExecuteGates bool
 	RepoDir      string
 	RecipePath   string
@@ -298,7 +299,7 @@ func Resume(opts RunOptions) (PhaseState, error) {
 		return PhaseState{}, err
 	}
 	if st.Status == StatusCompleted || st.Status == StatusFailed {
-		if opts.PRNumber != 0 {
+		if opts.PRNumber != 0 || opts.Reverify != "" {
 			return st, fmt.Errorf("run already ended, no PR review was performed")
 		}
 		return st, nil
@@ -337,6 +338,12 @@ func Resume(opts RunOptions) (PhaseState, error) {
 		}
 	}
 
+	if opts.Reverify != "" {
+		if err := reverifyPR(absRepo, &st, rec, opts); err != nil {
+			return st, err
+		}
+		opts.PRNumber = 0
+	}
 	for st.CurrentStageIndex < len(rec.Stages) {
 		if err := checkPriorSteps(absRepo, &st, rec); err != nil {
 			return pauseInconclusive(absRepo, &st, str(rec.Stages[st.CurrentStageIndex], "id"), err.Error())

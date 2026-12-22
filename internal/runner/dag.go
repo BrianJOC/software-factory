@@ -319,6 +319,21 @@ func checkPriorSteps(repo string, st *PhaseState, rec parsedRecipe) error {
 	if st.Mode == ModeDryRun {
 		return nil
 	}
+	// Ticket worktrees can remain intact while the coordinator moves.
+	// Only an explicit reverify transition may retire a linked revision.
+	if st.PullRequest != nil || st.FeedbackHead != "" {
+		expected := st.FeedbackHead
+		if st.PullRequest != nil && st.retiringHead == "" {
+			if expected != "" && expected != st.PullRequest.Head {
+				return fmt.Errorf("feedback and linked PR revisions disagree")
+			}
+			expected = st.PullRequest.Head
+		}
+		head, e := reviewHead(repo)
+		if e != nil || head != expected {
+			return fmt.Errorf("linked PR revision changed, inspect before explicit reverification")
+		}
+	}
 	if st.PreparedSpec != nil {
 		handoff, _, err := loadLatestHandoff(repo)
 		current := preparedSpec(repo, handoff)

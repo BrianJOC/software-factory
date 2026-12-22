@@ -327,7 +327,18 @@ func (p *pipeline) checkReceiptInputs(r StepResult, m map[string]any) error {
 		if err != nil {
 			return fmt.Errorf("invalid receipt checkout: %w", err)
 		}
-		if checkout.Head != str(m, "commit_sha") {
+		// A retiring result is checked only to discard the old attempt on
+		// explicit PR feedback. Never use it to complete a ticket.
+		expected := str(m, "commit_sha")
+		if p.st.retiringHead != "" && expected == p.st.retiringHead {
+			// The coordinator may be named explicitly in a work item.
+			if r.Worktree == "" || filepath.Clean(r.Worktree) == filepath.Clean(p.repo) {
+				expected = p.st.FeedbackHead
+			}
+		} else if p.st.retiringHead == "" && p.st.FeedbackHead != "" && expected != p.st.FeedbackHead {
+			return fmt.Errorf("fresh proof must cover the feedback revision")
+		}
+		if checkout.Head != expected {
 			return fmt.Errorf("receipt differs from assigned head of checkout")
 		}
 		if checkout.Identity != str(details, "checkout_sha256") {
