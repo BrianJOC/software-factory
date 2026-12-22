@@ -312,12 +312,38 @@ func checkFrozenPlan(repo string, st *PhaseState, id string) error {
 }
 
 // Block every transition on interrupted post-checks or invalid completed frontiers.
+// The initial approval allows the specification to be drafted. Architecture
+// approval pins the whole document, including the final specification.
+func approvalInput(repo, stage string) (string, error) {
+	h, path, err := loadLatestHandoff(repo)
+	if err != nil {
+		return "", err
+	}
+	if stage == "handoff_approval" {
+		spec, _ := h["specification"].(map[string]any)
+		delete(spec, "spec_hash")
+		delete(spec, "spec_path")
+		if len(spec) == 0 {
+			delete(h, "specification")
+		}
+	}
+	return planDigest([]any{filepath.Base(path), h}), nil
+}
+
 func checkPriorSteps(repo string, st *PhaseState, rec parsedRecipe) error {
 	if st.PostCheck != "" {
 		return fmt.Errorf("unknown post-check outcome for %s, inspect before starting a new run", st.PostCheck)
 	}
 	if st.Mode == ModeDryRun {
 		return nil
+	}
+	for _, id := range []string{"handoff_approval", "architecture_approval"} {
+		if _, approved := st.Approvals[id]; approved {
+			current, err := approvalInput(repo, id)
+			if err != nil || st.StageEvidence[id] != current {
+				return fmt.Errorf("approved handoff changed since %s", id)
+			}
+		}
 	}
 	// Ticket worktrees can remain intact while the coordinator moves.
 	// Only an explicit reverify transition may retire a linked revision.

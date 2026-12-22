@@ -185,6 +185,16 @@ func ApproveCommit(repoDir, runID, stageID, approver, note, commit string) (Phas
 		}
 		st.Solo = nil
 	}
+	if st.Mode != ModeDryRun && (stageID == "handoff_approval" || stageID == "architecture_approval") {
+		sum, err := approvalInput(absRepo, stageID)
+		if err != nil {
+			return st, err
+		}
+		if st.StageEvidence == nil {
+			st.StageEvidence = map[string]string{}
+		}
+		st.StageEvidence[stageID] = sum
+	}
 	st.HeadCommitSHA = headSHA
 	st.Approvals[stageID] = ApprovalRecord{
 		BaseSHA:    base,

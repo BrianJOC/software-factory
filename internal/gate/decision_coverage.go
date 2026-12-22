@@ -91,6 +91,28 @@ func CheckDecisionCoverage(handoffPath string, ticketInputs []string, schemaDir,
 	if err != nil {
 		return inconclusiveReceipt("decision-coverage", "", headSHA, err.Error())
 	}
+	// Explicit file lists and mixed inputs must respect the same active
+	// directory as automatic selection, even when a stale ticket has the same ID.
+	if filepath.Base(filepath.Dir(handoffPath)) == "handoffs" {
+		root := filepath.Join(filepath.Dir(filepath.Dir(handoffPath)), "tickets")
+		active, e := scopedTickets(root, handoffID)
+		if e != nil {
+			return inconclusiveReceipt("decision-coverage", "", headSHA, e.Error())
+		}
+		if active != root {
+			selected, e := os.Stat(active)
+			if e != nil {
+				return inconclusiveReceipt("decision-coverage", "", headSHA, e.Error())
+			}
+			for _, name := range ticketFiles {
+				dir, e := os.Stat(filepath.Dir(name))
+				fi, statErr := os.Lstat(name)
+				if e != nil || statErr != nil || !fi.Mode().IsRegular() || !os.SameFile(dir, selected) {
+					return inconclusiveReceipt("decision-coverage", "", headSHA, "ticket outside active handoff directory")
+				}
+			}
+		}
+	}
 	if len(ticketFiles) == 0 {
 		return inconclusiveReceipt("decision-coverage", "", headSHA, "no ticket files found under provided --tickets paths")
 	}

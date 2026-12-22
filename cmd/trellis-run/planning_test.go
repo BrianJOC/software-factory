@@ -82,3 +82,31 @@ func TestGardenPlanningStale(t *testing.T) {
 		})
 	}
 }
+
+func TestGardenPlanningIsolation(t *testing.T) {
+	installTools(t)
+	t.Run("handoff-swap", func(t *testing.T) {
+		g := freshGarden(t)
+		g.start("infra-change")
+		g.approve("handoff_approval")
+		g.approve("architecture_approval")
+		g.stage("slice_graph")
+		g.file(handRel, strings.ReplaceAll(gardenHandoff, "0042", "0041"))
+		g.file(strings.Replace(handDir, "0042", "0041", 1)+"tr-demo01.md", strings.ReplaceAll(gardenTicket, "0042", "0041"))
+		if g.next().Action != "inspect" {
+			t.Error("different handoff inherited approvals")
+		}
+		g.cmd(1, "trellis-run", "complete-stage", "--run", "garden", "--stage", "slice_graph")
+	})
+	t.Run("mixed-directories", func(t *testing.T) {
+		g := freshGarden(t)
+		g.file(ticketRel, strings.ReplaceAll(gardenTicket, "tr-demo01", "tr-other1"))
+		active := handDir + "tr-demo01.md"
+		g.file(active, strings.Replace(gardenTicket, "dependencies: []", "dependencies:\n  - target_id: tr-other1\n    type: blocks", 1))
+		for _, paths := range []string{".trellis/tickets," + handDir, ticketRel + "," + active, ticketRel} {
+			g.cmd(2, "verify-gate", "decision-coverage", "--tickets", paths, "--handoff", handRel)
+		}
+		g.file(handDir+"tr-other1.md", strings.ReplaceAll(gardenTicket, "tr-demo01", "tr-other1"))
+		g.cmd(0, "verify-gate", "decision-coverage", "--tickets", active+","+handDir+"tr-other1.md", "--handoff", handRel)
+	})
+}
