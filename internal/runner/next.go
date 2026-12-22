@@ -115,6 +115,12 @@ func ComputeNextAction(repoDir, runID string) (NextAction, error) {
 		} else {
 			na.Action = "check_pr_review"
 			na.ResumeCommand += fmt.Sprintf(" --pr %d", st.PullRequest.Number)
+			if req := st.Solo; req != nil {
+				na.Action = "human_approval"
+				na.SubagentIsolation = "human_gate"
+				na.ApproveCommand = fmt.Sprintf("trellis-run approve --run %s --stage %s --approver %s --commit %s", st.RunID, stageID, req.Owner, req.Head)
+				na.Instructions = fmt.Sprintf("Stop for explicit owner sign-off on %s at %s. Then recheck this PR and CI.", st.PullRequest.url(), req.Head)
+			}
 		}
 		if st.LastMessage != "" && st.LastMessage != na.Instructions {
 			na.Instructions += " " + st.LastMessage

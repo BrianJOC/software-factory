@@ -108,7 +108,7 @@ func installTools(t *testing.T) {
 		t.Fatalf("build: %s %v", out, err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	for _, k := range []string{"TRELLIS_SLICE_HEAD", "TRELLIS_SLICE_BASE", "TRELLIS_FACTORY_ROOT", "TRELLIS_PR_CODEOWNER", "TRELLIS_PR_SECURITY_REVIEWER", "TRELLIS_GITHUB_REPOSITORY"} {
+	for _, k := range []string{"TRELLIS_SLICE_HEAD", "TRELLIS_SLICE_BASE", "TRELLIS_FACTORY_ROOT", "TRELLIS_PR_CODEOWNER", "TRELLIS_PR_SECURITY_REVIEWER", "TRELLIS_GITHUB_REPOSITORY", "TRELLIS_GITHUB_SSH_ALIAS"} {
 		t.Setenv(k, "")
 	}
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
@@ -124,7 +124,7 @@ type gardenCLI struct {
 const ticketRel = ".trellis/tickets/tr-demo01.md"
 const handRel = ".trellis/handoffs/handoff.yaml"
 
-func freshGarden(t *testing.T) gardenCLI {
+func freshGarden(t *testing.T, policies ...string) gardenCLI {
 	t.Helper()
 	g := gardenCLI{t, t.TempDir()}
 	gitTest(t, g.root, "init", "-q", "-b", "main")
@@ -135,6 +135,9 @@ Require decimal text for a release threshold. Use only local fixtures.
 `)
 	g.file(handRel, gardenHandoff)
 	g.file(ticketRel, gardenTicket)
+	if len(policies) > 0 {
+		g.file(".trellis/garden.yaml", policies[0])
+	}
 	gitTest(t, g.root, "add", ".")
 	gitTest(t, g.root, "commit", "-qm", "garden")
 	gitTest(t, g.root, "update-ref", "refs/remotes/origin/main", "HEAD")

@@ -122,6 +122,11 @@ func Start(opts RunOptions) (PhaseState, error) {
 
 // Approve records explicit human approval for a paused WAITING_HITL stage (or HITL ticket).
 func Approve(repoDir, runID, stageID, approver, note string) (PhaseState, error) {
+	return ApproveCommit(repoDir, runID, stageID, approver, note, "")
+}
+
+// ApproveCommit requires the exact revision for a pending solo decision.
+func ApproveCommit(repoDir, runID, stageID, approver, note, commit string) (PhaseState, error) {
 	if strings.TrimSpace(approver) == "" {
 		return PhaseState{}, fmt.Errorf("approver is required")
 	}
@@ -160,13 +165,29 @@ func Approve(repoDir, runID, stageID, approver, note string) (PhaseState, error)
 		}
 		allowed = stageID == "ticket:"+f.PendingTicket && f.pendingReady()
 	}
+	base := ""
+	if commit != "" {
+		req := st.Solo
+		if req == nil || str(stage, "kind") != "pull_request_review" || stageID != st.CurrentStageID || st.PullRequest == nil || req.Number != st.PullRequest.Number || req.Head != st.PullRequest.Head || commit != req.Head || !strings.EqualFold(req.Owner, approver) || !commitID.MatchString(commit) {
+			return st, fmt.Errorf("no matching solo decision for this owner and commit")
+		}
+		allowed = true
+		base = req.Base
+	}
 	if _, ok := st.Approvals[stageID]; !allowed || ok {
 		return st, fmt.Errorf("no pending human approval for %q", stageID)
 	}
 
 	headSHA := gitdiff.ResolveCommitSHA(absRepo, "HEAD")
+	if commit != "" {
+		if commit != headSHA {
+			return st, fmt.Errorf("solo approval revision changed")
+		}
+		st.Solo = nil
+	}
 	st.HeadCommitSHA = headSHA
 	st.Approvals[stageID] = ApprovalRecord{
+		BaseSHA:    base,
 		StageID:    stageID,
 		Approver:   approver,
 		ApprovedAt: time.Now().UTC().Format(time.RFC3339),

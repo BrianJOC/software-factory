@@ -16,7 +16,7 @@ import (
 
 const prFixture = `{"data":{"repository":{
 "nameWithOwner":"org/garden","defaultBranchRef":{"name":"main"},
-"pullRequest":{"number":42,"state":"OPEN","isDraft":false,"baseRefName":"main",
+"pullRequest":{"number":42,"state":"OPEN","isDraft":false,"baseRefName":"main","baseRefOid":"HEAD",
 "headRefOid":"HEAD","reviewDecision":"APPROVED","mergeStateStatus":"CLEAN",
 "author":{"login":"author"},
 "commits":{"nodes":[{"commit":{"oid":"HEAD","statusCheckRollup":{"state":"SUCCESS"}}}]},

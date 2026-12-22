@@ -29,7 +29,7 @@ flowchart LR
   subgraph Z3["3. Tier 3 PR review"]
     T["trellis-run<br/>phase-state + hash-chained audit"]
     D["Authorized host opens PR"]
-    H["Code owner and security review on PR"]
+    H["Trusted review policy on the current PR"]
     C["Verify current approvals and CI"]
   end
 
@@ -144,7 +144,7 @@ All five binaries compile with `CGO_ENABLED=0` and zero third-party Go modules.
 **Recipes (`.trellis/recipes/`):**
 - `tier-1-direct.recipe.yaml` — Low-risk, two-way-door atomic fix
 - `tier-2-standard.recipe.yaml` — Reversible feature with 1 HITL `spec_hash` freeze gate, HITL-aware slices, and 3-persona review (`review-skeptic`, `review-principles`, `review-north-star`)
-- `tier-3-heavy.recipe.yaml` — One-way-door architecture/security change with handoff and architecture approval, mandatory ADR, ticket clearance, a three-persona council and verified expert approvals on the PR
+- `tier-3-heavy.recipe.yaml` — One-way-door architecture/security change with handoff and architecture approval, mandatory ADR, ticket clearance, a three-persona council and [configurable human approval on the PR](docs/USAGE.md#review-policy-for-different-team-sizes)
 - `infra-change.recipe.yaml` — Two-stage IaC workflow (zero-secret sandbox → `diff-integrity` + `secret-guard` + `plan-guard` → HITL apply approval → post-apply smoke verify)
 - `garden-onboarding.recipe.yaml` — Guided repository audit, scaffolding, and boundary ratcheting
 - `retro-weeding.recipe.yaml` — Periodic 4-stream batch retrospective, human weeding selection, and parallel per-weed rule graduation

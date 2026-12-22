@@ -102,6 +102,7 @@ func run(args []string) int {
 		repo := fs.String("repo", ".", "repository root path")
 		runID := fs.String("run", "", "run identifier")
 		stage := fs.String("stage", "", "stage ID (defaults to current paused stage)")
+		commit := fs.String("commit", "", "exact revision of a pending solo PR decision")
 		approver := fs.String("approver", "", "named human approver")
 		note := fs.String("note", "", "optional Explainability Bar attestation or approval note")
 		if err := fs.Parse(rest); err != nil {
@@ -111,7 +112,7 @@ func run(args []string) int {
 			fmt.Fprintln(os.Stderr, "approve requires --run <id> and --approver <name>")
 			return 2
 		}
-		st, err := runner.Approve(*repo, *runID, *stage, *approver, *note)
+		st, err := runner.ApproveCommit(*repo, *runID, *stage, *approver, *note, *commit)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
 			return 1

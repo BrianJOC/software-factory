@@ -53,6 +53,7 @@ func reverifyPR(repo string, st *PhaseState, rec parsedRecipe, opts RunOptions) 
 		delete(st.Approvals, key)
 		delete(st.StageCompletions, key)
 	}
+	st.Solo = nil
 	old.Head = head
 	st.FeedbackHead = head
 	st.CurrentStageIndex = i - 2

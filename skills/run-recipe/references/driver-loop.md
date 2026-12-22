@@ -9,14 +9,14 @@
 | `run_ready_frontier` | Use only `work_items[]` and the assigned worktrees. Keep one coordinator. | Run each item's `complete_command`, then the returned `resume_command` |
 | `run_parallel_review` | Use one isolated reviewer per ticket and skill in `review_requests[]` | Submit all verdicts, check the outcome, then resume if permitted |
 | `open_draft_pr` | Locate the reviewed commit's PR or have an authorized host open one PR, preferring a draft where available | Supply the PR number to `resume --pr` |
-| `check_pr_review` | Keep the same PR and collect code owner and security reviews there | Recheck with the returned `resume --pr` after reviews or CI change |
+| `check_pr_review` | Keep the same PR and collect the reviews required by the trusted base | Recheck with the returned `resume --pr` after reviews or CI change |
 | `human_approval` | **STOP.** Present artifact / Explainability Bar and wait for human response | After human confirms: `trellis-run approve` → `trellis-run resume` |
 | `resume` | Deterministic gate or safe-output stage | `trellis-run resume` |
 | `completed` / `failed` | Terminate loop and verify hash-chained audit trail | `trellis-run verify-audit` |
 
 ## Tier 3 PR review
 
-PR creation follows the automated council. On private repositories on GitHub Free, use a regular PR. Branch protection is optional. Both designated reviewers must approve the current commit and CI must pass even when the aggregate review decision is null. Use the host's trusted review configuration. Never assign reviewer identities from a builder's suggestions. Reviewers should see a demonstration, how to check the change, and the operational risks. Keep all private factory records outside the PR. The PR check is read-only and never authorizes a merge. A missing or stale result remains pending. A changed commit needs fresh verification and council review.
+PR creation follows the automated council. On private repositories on GitHub Free, use a regular PR. Branch protection is optional. Default to the two designated reviewers. The trusted PR base can instead require distinct role pools, one peer, or explicit commit-bound solo owner sign-off. CI is mandatory even when the aggregate review decision is null. Use the host's trusted review configuration. Never assign reviewer identities from a builder's suggestions. Reviewers should see a demonstration, how to check the change, and the operational risks. Keep all private factory records outside the PR. The PR check is read-only and never authorizes a merge. A missing or stale result remains pending. A changed commit needs fresh verification and council review. Only for an intentional update of the linked PR use `resume --run <id> --pr <number> --reverify <full-head-sha>`. Never automate the solo owner sign-off.
 
 ## Subagent Context Quarantine Rule
 
@@ -54,7 +54,7 @@ Run `next` after each transition. For each request, write a JSON object at its c
 
 ## Review requests
 
-Integrate all verified tickets into a clean commit and make the verdict schema available at `schemas/verdict.schema.json`. Keep the runner and these instructions on compatible versions. Each reviewer reads the indicated `packet_path`, checks its exact byte digest, and writes one schema-valid result at `verdict_path`. Bind the ticket, reviewer skill, spec, commit, cycle and packet digest. Use unique verdict IDs and address every assigned decision and required gate. Submit the full set through `complete_command` and inspect state before continuing. A block stops delivery. A challenge can reopen implementation within the recipe's retry budget. A changed target or stale evidence requires fresh review, including after human approval.
+Integrate all verified tickets into a clean commit. The runner includes the canonical verdict schema. Keep the runner and these instructions on compatible versions. Each reviewer reads the indicated `packet_path`, checks its exact byte digest, and writes one schema-valid result at `verdict_path`. Bind the ticket, reviewer skill, spec, commit, cycle and packet digest. Use unique verdict IDs and address every assigned decision and required gate. Submit the full set through `complete_command` and inspect state before continuing. A block stops delivery. A challenge can reopen implementation within the recipe's retry budget. A changed target or stale evidence requires fresh review, including after human approval.
 
 ## Deterministic path arguments
 

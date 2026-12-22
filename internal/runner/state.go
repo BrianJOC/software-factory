@@ -28,6 +28,7 @@ const (
 
 // ApprovalRecord stores an explicit human sign-off bound to commit SHA and stage ID.
 type ApprovalRecord struct {
+	BaseSHA    string `json:"base_sha,omitempty"`
 	StageID    string `json:"stage_id"`
 	Approver   string `json:"approver"`
 	ApprovedAt string `json:"approved_at"`
@@ -37,7 +38,8 @@ type ApprovalRecord struct {
 
 // PhaseState persists durable state-machine checkpoints in .trellis/runs/<run_id>/phase-state.json.
 type PhaseState struct {
-	FeedbackHead      string `json:"feedback_head,omitempty"`
+	Solo              *soloRequest `json:"solo_request,omitempty"`
+	FeedbackHead      string       `json:"feedback_head,omitempty"`
 	retiringHead      string
 	PullRequest       *PullRequestRef           `json:"pull_request,omitempty"`
 	PreparedSpec      *Artifact                 `json:"prepared_spec,omitempty"`

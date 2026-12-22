@@ -30,6 +30,16 @@
       "type": "string",
       "enum": ["PENDING", "RUNNING", "WAITING_HITL", "FAILED", "COMPLETED"]
     },
+    "solo_request": {
+      "type": "object", "additionalProperties": false,
+      "required": ["owner", "base", "head", "number"],
+      "properties": {
+        "owner": { "type": "string", "minLength": 1 },
+        "base": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "head": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "number": { "type": "integer", "minimum": 1 }
+      }
+    },
     "pull_request": {
       "type": "object",
       "additionalProperties": false,
@@ -63,6 +73,7 @@
           "approver": { "type": "string" },
           "approved_at": { "type": "string" },
           "commit_sha": { "type": "string" },
+          "base_sha": { "type": "string" },
           "note": { "type": "string" }
         }
       }

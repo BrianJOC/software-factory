@@ -48,6 +48,7 @@ vet:
 
 test:
 	$(GO) test -v ./...
+	$(GO) test -v -overlay=docs/specs/testdata/HND-2026-0006/overlay.json -run '^TestReplay' ./cmd/trellis-run
 
 validate: build
 	./dist/validate-factory --strict --check-recipes
