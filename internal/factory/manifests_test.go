@@ -1,6 +1,7 @@
 package factory_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,34 @@ import (
 
 	"github.com/BrianJOC/software-factory/internal/factory"
 )
+
+func TestCodexMarketplacePointsToLocalFactory(t *testing.T) {
+	data, err := os.ReadFile("../../.agents/plugins/marketplace.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var marketplace struct {
+		Plugins []struct {
+			Name   string
+			Source struct {
+				Kind string `json:"source"`
+				Path string
+			}
+		}
+	}
+	if err := json.Unmarshal(data, &marketplace); err != nil {
+		t.Fatal(err)
+	}
+	for _, plugin := range marketplace.Plugins {
+		if plugin.Name == "software-factory" {
+			if plugin.Source.Kind != "local" || plugin.Source.Path != "." {
+				t.Fatalf("expected local Codex plugin at repository root, got %+v", plugin.Source)
+			}
+			return
+		}
+	}
+	t.Fatal("software-factory missing from Codex marketplace")
+}
 
 func TestMultiRuntimeManifestsPassOnRepo(t *testing.T) {
 	repoRoot, err := filepath.Abs("../..")
