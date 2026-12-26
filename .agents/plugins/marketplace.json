@@ -4,6 +4,7 @@
     {
       "name": "software-factory",
       "source": {
+        "source": "local",
         "path": "."
       },
       "interface": {
